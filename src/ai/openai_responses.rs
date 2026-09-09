@@ -619,6 +619,7 @@ fn translate_ai_response(resp: ResponsesResponse) -> Result<AiResponse> {
         },
         usage: Some(translate_usage(resp.usage)),
         truncated,
+        served_from_cache: false,
     })
 }
 
