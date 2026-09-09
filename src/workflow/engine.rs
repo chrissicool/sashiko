@@ -513,6 +513,7 @@ mod tests {
                     cached_tokens: None,
                 }),
                 truncated,
+                served_from_cache: false,
             })
         }
 

@@ -5909,6 +5909,7 @@ mod tests {
                     tool_calls: None,
                     usage: None,
                     truncated: false,
+                    served_from_cache: false,
                 })
             }
 
@@ -7311,6 +7312,7 @@ mod tests {
                     tool_calls: None,
                     usage: None,
                     truncated: false,
+                    served_from_cache: false,
                 })
             }
 
@@ -7881,6 +7883,7 @@ diff --git a/mm/foo.c b/mm/foo.c\n\
                         }]),
                         usage: None,
                         truncated: false,
+                        served_from_cache: false,
                     }),
                     ("coordinator", _) => Ok(AiResponse {
                         content: Some(r#"{"relevant_stages": ["locking", "resources"]}"#.to_string()),
@@ -7889,6 +7892,7 @@ diff --git a/mm/foo.c b/mm/foo.c\n\
                         tool_calls: None,
                         usage: None,
                         truncated: false,
+                        served_from_cache: false,
                     }),
                     ("locking", 1) => Ok(AiResponse {
                         content: None,
@@ -7904,6 +7908,7 @@ diff --git a/mm/foo.c b/mm/foo.c\n\
                         }]),
                         usage: None,
                         truncated: false,
+                        served_from_cache: false,
                     }),
                     ("locking", _) => Ok(AiResponse {
                         content: Some(
@@ -7914,6 +7919,7 @@ diff --git a/mm/foo.c b/mm/foo.c\n\
                         tool_calls: None,
                         usage: None,
                         truncated: false,
+                        served_from_cache: false,
                     }),
                     ("verification", _) => Ok(AiResponse {
                         content: Some(
@@ -7925,6 +7931,7 @@ diff --git a/mm/foo.c b/mm/foo.c\n\
                         tool_calls: None,
                         usage: None,
                         truncated: false,
+                        served_from_cache: false,
                     }),
                     _ => Ok(AiResponse {
                         content: Some(r#"{"concerns": [], "dismissed_concerns": []}"#.to_string()),
@@ -7933,6 +7940,7 @@ diff --git a/mm/foo.c b/mm/foo.c\n\
                         tool_calls: None,
                         usage: None,
                         truncated: false,
+                        served_from_cache: false,
                     }),
                 }
             }

@@ -406,6 +406,7 @@ impl AiProvider for CachingAiProvider {
                 }
                 self.record_provenance(&request, provenance);
                 crate::metrics::inc_ai_cache_request(crate::metrics::CacheOutcome::Hit);
+                resp.served_from_cache = true;
                 return Ok(resp);
             }
         }
@@ -562,6 +563,7 @@ mod tests {
                 tool_calls: None,
                 usage: None,
                 truncated: false,
+                served_from_cache: false,
             })
         }
 
@@ -625,6 +627,7 @@ mod tests {
                 }),
                 usage: None,
                 truncated: false,
+                served_from_cache: false,
             })
         }
 
@@ -711,6 +714,7 @@ mod tests {
                 tool_calls: None,
                 usage: None,
                 truncated: false,
+                served_from_cache: false,
             })
         }
 
@@ -768,6 +772,7 @@ mod tests {
                 tool_calls: None,
                 usage: None,
                 truncated: true,
+                served_from_cache: false,
             })
         }
 
@@ -826,6 +831,7 @@ mod tests {
                 tool_calls: None,
                 usage: None,
                 truncated: !first_answer,
+                served_from_cache: false,
             })
         }
 
@@ -924,6 +930,7 @@ mod tests {
                 tool_calls: None,
                 usage: None,
                 truncated: false,
+                served_from_cache: false,
             })
         }
 
@@ -956,6 +963,7 @@ mod tests {
                 tool_calls: None,
                 usage: None,
                 truncated: false,
+                served_from_cache: false,
             })
         }
 
@@ -1087,6 +1095,7 @@ mod tests {
                     cached_tokens: None,
                 }),
                 truncated: false,
+                served_from_cache: false,
             })
         }
 
@@ -1336,6 +1345,7 @@ mod tests {
                         cached_tokens: None,
                     }),
                     truncated: false,
+                    served_from_cache: false,
                 })
             }
 
