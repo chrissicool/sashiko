@@ -2839,7 +2839,7 @@ mod tests {
     }
 
     /// A choice that never names a finish reason fails to decode, as the
-    /// same plain reply would.
+    /// same plain reply would, and the call is retried.
     #[tokio::test]
     async fn a_stream_without_a_finish_reason_fails_like_the_plain_reply() {
         let chunks = [r#"{"choices":[{"index":0,"delta":{"content":"hi"}}]}"#];
@@ -2849,7 +2849,7 @@ mod tests {
         assert!(err.to_string().contains("finish_reason"), "{err:#}");
         assert!(matches!(
             crate::ai::classify_ai_error(&err),
-            crate::ai::AiErrorClass::Fatal
+            crate::ai::AiErrorClass::Transient { .. }
         ));
     }
 
