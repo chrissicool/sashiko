@@ -1,0 +1,62 @@
+[
+    {
+        "Commit": "0afa2cf964719f148d35952723d19141564d497d",
+        "Fixed-by": "6bb594b93bf9bbe9bfd849ce7a781904a73706f2",
+        "subsystem": "netinet",
+        "problem_description": "Use-after-free of the listening socket's inpcb in the TCP SYN cache. In syn_cache_get(), the resetandabort error path stores the listen inpcb in both listeninp and inp, so the in_pcbunref(inp) call frees the listen socket that is still referenced through listeninp."
+    },
+    {
+        "Commit": "bda32853b08c72fc3eb0808fd3758afa7c71d447",
+        "Fixed-by": "5e82fd317c62f2fe0a3712d829f93a9e1b4a6c16",
+        "subsystem": "uvm",
+        "problem_description": "Page queue lock recursion in uvn_get(). uvm_pagefree() now acquires uvm_pageqlock internally, but the error path in uvn_get() still wraps its uvm_pagefree() call in uvm_lock_pageq()/uvm_unlock_pageq(), so that path recurses on the lock and panics."
+    },
+    {
+        "Commit": "a03640071eda2d9adf187fa6803898c423b3c9f8",
+        "Fixed-by": "8a75dc3b44a7c0c730fab22b30858010a52f3116",
+        "subsystem": "netinet6",
+        "problem_description": "NULL pointer dereference in nd6_rtrequest(). Iterator entries linked on nd6_list by the lockless llinfo traversal have ln_rt == NULL; nd6_rtrequest() takes TAILQ_LAST(&nd6_list) and moves it to the head to advance the LRU without checking for one, so it dereferences a NULL route."
+    },
+    {
+        "Commit": "f9943f26ca81e6f8271c07f1c3f5030065bbc224",
+        "Fixed-by": "a92ae5daa1eb82f3f984635dcde106d5abb8d502",
+        "subsystem": "uvm",
+        "problem_description": "NULL pointer dereference in uvmpd_scan(). The page list iterator is inserted with TAILQ_INSERT_AFTER() using the result of TAILQ_FIRST() without checking it for NULL, so an empty page list makes the insertion dereference a NULL page."
+    },
+    {
+        "Commit": "80bc9799356e3b392a8b535a1a90ac7f86265c7d",
+        "Fixed-by": "2b6fc957b059e1ed091db7ed54ddd1824047927d",
+        "subsystem": "netinet",
+        "problem_description": "Lock recursion on if_maddrlock. in_addmulti() takes if_maddrlock and then calls igmp_joingroup(), igmp_sendpkt() and ip_output(), where in_hasmulti() takes the same lock again. mld6_sendpkt() recurses the same way for IPv6."
+    },
+    {
+        "Commit": "a5fb7f13442052d928a95e677940ddf915c54239",
+        "Fixed-by": "e4fc39123b5141504465ee3bde4ef6592160d7a6",
+        "subsystem": "kern",
+        "problem_description": "Kernel and userland layouts of the shared memory segment descriptor mixed up in sys_shmctl(). The commit retypes shmsegs to struct shmid_ds_kern, whose shm_nattch is uint64_t, and also retypes the local shmbuf, which is still copied in from and out to the caller's struct shmid_ds with sizeof(shmbuf). IPC_STAT therefore copies out the larger kernel layout with shifted fields, writing past the end of the caller's buffer, and IPC_SET reads past the end of it."
+    },
+    {
+        "Commit": "0747e3d20bf138958765ed50a0a2854bbcb6704f",
+        "Fixed-by": "4112720b9484adea19b5d2c5525b08be6066bf95",
+        "subsystem": "kern",
+        "problem_description": "Use-after-free of the target process in filt_procattach(). The commit marks the EVFILT_PROC filter MP-safe and protects the per-process knote list with the new kqueue_ps_list_lock rwlock instead of the kernel lock. filt_procattach() looks up the process with prfind() and checks PS_EXITING, but then takes kqueue_ps_list_lock, which can sleep, without holding a reference on the process. While it sleeps the process can run exit1() and be freed, and filt_procattach() then inserts the knote into the freed process's ps_klist and stores the dangling pointer in kn->kn_ptr.p_process."
+    },
+    {
+        "Commit": "f6224b7ed9ffc9f40fb891d5fa53361adfdeb99d",
+        "Fixed-by": "df56bb94aea0d6e121ffe707870d5dfb0657f1cf",
+        "subsystem": "net",
+        "problem_description": "Kernel stack information leak through SIOCGIFDATA. The commit changes if_getdata() from copying the whole struct if_data (*data = ifp->if_data) to assigning its members one by one. The callers pass an uninitialized struct if_data on the kernel stack and copy it out to userland, so the 4 bytes of padding between ifi_capabilities and ifi_lastchange (on architectures where struct timeval is 8-byte aligned) are never written and leaks stale kernel stack contents to any user that issues SIOCGIFDATA."
+    },
+    {
+        "Commit": "d1d2d0149e8d1bcbf850c86c17b6f28a14b8b4a7",
+        "Fixed-by": "41b240397b6e6d2a48046ac7b8ac5f6fedc29643",
+        "subsystem": "kern",
+        "problem_description": "Infinite loop in unveil_find_cover(). The commit turns the 'if (vp != root && (vp->v_flag & VROOT))' step that ascends to a filesystem's covered vnode into a while loop. The loop sets vp to vp->v_mount->mnt_vnodecovered, or leaves vp unchanged when that is NULL, which is the case for the system root vnode. In a chrooted process, root is the chroot directory, so when the upward walk reaches rootvnode (a vnode outside the chroot, e.g. a directory reference kept from before chroot) vp stays equal to rootvnode, never equals root and keeps VROOT, and the kernel spins forever in the loop."
+    },
+    {
+        "Commit": "0e6436ede63d0b2b0d20985927c7f42ddcbaea8f",
+        "Fixed-by": "01d04b3e8a99c1fdeeed457acd3730c567c8be56",
+        "subsystem": "virtio",
+        "problem_description": "The commit adds virtio_pci_setup_intrs(), which programs each virtqueue's MSI-X vector with 'for (i = 0; i <= vsc->sc_nvqs; i++)', reading vsc->sc_vqs[i].vq_intr_vec and calling virtio_pci_set_msix_queue_vector(sc, i, vec). sc_vqs has sc_nvqs entries, so the last iteration reads past the end of the array and selects a non-existent queue index on the device, writing a garbage vector to it. This runs at attach and on every virtio_reinit_start()."
+    }
+]
