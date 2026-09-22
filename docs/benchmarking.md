@@ -42,6 +42,7 @@ cargo run --bin sashiko -- benchmark projects/linux/benchmarks/benchmark_tiny.js
 | `projects/linux/benchmarks/benchmark_arm64.json` | arm64 core (non-KVM) bugs fixed in 2026, checked the same way (62 entries). |
 | `projects/linux/benchmarks/benchmark_preexisting.json` | Tests detection of pre-existing bugs. |
 | `projects/linux/benchmarks/benchmark_versioned.json` | Multi-version LKML patchset stories (`v1..vN`) testing prior-feedback verification, reviewer attribution, and false-positive suppression. |
+| `projects/openbsd/benchmarks/benchmark_openbsd_smoke.json` | OpenBSD kernel regressions (6 entries). |
 
 ### GCC pilot (`projects/gcc/benchmarks/`, run with `--project gcc`)
 
