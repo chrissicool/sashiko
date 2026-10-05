@@ -308,17 +308,18 @@ pub async fn post_json<T: DeserializeOwned>(
     headers: &HeaderMap,
     body: &mut Value,
     temperature_unsupported: &AtomicBool,
+    api_timeout_secs: u64,
 ) -> Result<T, OpenAiCompatError> {
     if temperature_unsupported.load(Ordering::Relaxed) {
         strip_temperature(body);
     }
-    match post_json_once(client, url, headers, body).await {
+    match post_json_once(client, url, headers, body, api_timeout_secs).await {
         Err(ref error) if rejects_temperature_parameter(error) && strip_temperature(body) => {
             tracing::debug!(
                 "{url} takes only the default temperature; resending without the field"
             );
             temperature_unsupported.store(true, Ordering::Relaxed);
-            post_json_once(client, url, headers, body).await
+            post_json_once(client, url, headers, body, api_timeout_secs).await
         }
         other => other,
     }
@@ -339,6 +340,7 @@ async fn post_json_once<T: DeserializeOwned>(
     url: &str,
     headers: &HeaderMap,
     body: &Value,
+    api_timeout_secs: u64,
 ) -> Result<T, OpenAiCompatError> {
     // Request headers replace default headers of the same name, so an extra
     // authorization header overrides the bearer token.
@@ -346,7 +348,7 @@ async fn post_json_once<T: DeserializeOwned>(
     let res = match request.send().await {
         Ok(res) => res,
         Err(e) => {
-            let err_str = redact_secret(&e.to_string());
+            let err_str = crate::ai::describe_transport_error(e, api_timeout_secs);
             tracing::error!("OpenAI request failed (transport): {}", err_str);
             return Err(OpenAiCompatError::TransientError(
                 Duration::from_secs(30),
@@ -357,7 +359,7 @@ async fn post_json_once<T: DeserializeOwned>(
 
     if res.status().is_success() {
         let body_text = res.text().await.map_err(|e| {
-            let err_str = redact_secret(&e.to_string());
+            let err_str = crate::ai::describe_transport_error(e, api_timeout_secs);
             tracing::error!("Failed to read OpenAI response body: {}", err_str);
             OpenAiCompatError::TransientError(Duration::from_secs(30), err_str)
         })?;
