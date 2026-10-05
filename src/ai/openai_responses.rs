@@ -264,6 +264,7 @@ pub struct OpenAiResponsesClient {
     /// Learned by post_json; see there.
     temperature_unsupported: AtomicBool,
     client: Client,
+    api_timeout_secs: u64,
 }
 
 impl OpenAiResponsesClient {
@@ -288,6 +289,7 @@ impl OpenAiResponsesClient {
             service_tier,
             temperature_unsupported: AtomicBool::new(false),
             client,
+            api_timeout_secs,
         })
     }
 
@@ -320,6 +322,7 @@ impl OpenAiResponsesClient {
             &reqwest::header::HeaderMap::new(),
             body,
             &self.temperature_unsupported,
+            self.api_timeout_secs,
         )
         .await?;
         let details = response.usage.output_tokens_details.as_ref();
