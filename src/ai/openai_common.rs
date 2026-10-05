@@ -315,17 +315,18 @@ pub async fn post_json<T: DeserializeOwned>(
     body: &mut Value,
     temperature_unsupported: &AtomicBool,
     stream: Option<NewAssembler>,
+    api_timeout_secs: u64,
 ) -> Result<T, OpenAiCompatError> {
     if temperature_unsupported.load(Ordering::Relaxed) {
         strip_temperature(body);
     }
-    match post_json_once(client, url, headers, body, stream).await {
+    match post_json_once(client, url, headers, body, stream, api_timeout_secs).await {
         Err(ref error) if rejects_temperature_parameter(error) && strip_temperature(body) => {
             tracing::debug!(
                 "{url} takes only the default temperature; resending without the field"
             );
             temperature_unsupported.store(true, Ordering::Relaxed);
-            post_json_once(client, url, headers, body, stream).await
+            post_json_once(client, url, headers, body, stream, api_timeout_secs).await
         }
         other => other,
     }
@@ -388,6 +389,7 @@ fn body_read_error(detail: &str) -> OpenAiCompatError {
 async fn collect_stream(
     res: reqwest::Response,
     new_assembler: NewAssembler,
+    api_timeout_secs: u64,
 ) -> Result<String, OpenAiCompatError> {
     let mut assembler = new_assembler();
     match read_events(res, |event| assembler.on_event(event)).await {
@@ -405,7 +407,10 @@ async fn collect_stream(
             )));
         }
         Err(ReadError::Transport(e)) => {
-            return Err(body_read_error(&redact_secret(&e.to_string())));
+            return Err(body_read_error(&crate::ai::describe_transport_error(
+                e,
+                api_timeout_secs,
+            )));
         }
         Err(ReadError::Framing(e)) => return Err(stream_protocol_error(e)),
         Err(ReadError::Handler(e)) => return Err(e),
@@ -430,6 +435,7 @@ async fn post_json_once<T: DeserializeOwned>(
     headers: &HeaderMap,
     body: &Value,
     stream: Option<NewAssembler>,
+    api_timeout_secs: u64,
 ) -> Result<T, OpenAiCompatError> {
     // Request headers replace default headers of the same name, so an extra
     // authorization header overrides the bearer token.
@@ -437,7 +443,7 @@ async fn post_json_once<T: DeserializeOwned>(
     let res = match request.send().await {
         Ok(res) => res,
         Err(e) => {
-            let err_str = redact_secret(&e.to_string());
+            let err_str = crate::ai::describe_transport_error(e, api_timeout_secs);
             tracing::error!("OpenAI request failed (transport): {}", err_str);
             return Err(OpenAiCompatError::TransientError(
                 Duration::from_secs(30),
@@ -449,12 +455,11 @@ async fn post_json_once<T: DeserializeOwned>(
     if res.status().is_success() {
         let body_text = match stream {
             Some(new_assembler) if is_event_stream(&res) => {
-                collect_stream(res, new_assembler).await?
+                collect_stream(res, new_assembler, api_timeout_secs).await?
             }
-            _ => res
-                .text()
-                .await
-                .map_err(|e| body_read_error(&redact_secret(&e.to_string())))?,
+            _ => res.text().await.map_err(|e| {
+                body_read_error(&crate::ai::describe_transport_error(e, api_timeout_secs))
+            })?,
         };
         return match serde_json::from_str::<T>(&body_text) {
             Ok(response) => Ok(response),

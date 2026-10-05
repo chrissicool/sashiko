@@ -194,6 +194,7 @@ pub struct OpenAiCompatClient {
     /// works; see ChatStream.
     stream: bool,
     client: Client,
+    api_timeout_secs: u64,
 }
 
 /// Fields a streamed request carries on top of the ones it shares with a
@@ -232,6 +233,7 @@ impl OpenAiCompatClient {
             temperature_unsupported: AtomicBool::new(false),
             send_empty_tool_call_content: false,
             stream: false,
+            api_timeout_secs,
         })
     }
 
@@ -421,6 +423,7 @@ impl OpenAiCompatClient {
             body,
             &self.temperature_unsupported,
             self.stream.then_some(ChatStream::boxed as NewAssembler),
+            self.api_timeout_secs,
         )
         .await?;
         tracing::debug!(
@@ -2415,6 +2418,53 @@ mod tests {
         let affine = test_client("https://api.openai.com/v1", 4096, None)
             .with_session_affinity_header(Some("x-session-affinity"))?;
         assert_eq!(plain.cache_identity(), affine.cache_identity());
+        Ok(())
+    }
+
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn a_timed_out_request_says_so() -> Result<()> {
+        use axum::{Router, routing::post};
+
+        // A flex-tier reply can outlast the budget. reqwest then reports
+        // "error decoding response body", which says nothing about waiting.
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                "never arrives"
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let base_url = format!("http://{}/v1", listener.local_addr()?);
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+
+        let client = OpenAiCompatClient::new(
+            base_url,
+            OpenAiProviderType::OpenAiCompatible,
+            "test-model".to_string(),
+            8192,
+            128,
+            1,
+            None,
+            None,
+        )?;
+        let request = empty_request();
+
+        let err = client
+            .generate_content(request)
+            .await
+            .expect_err("the request must not succeed");
+        let text = err.to_string();
+        assert!(
+            text.contains("no reply within 1s"),
+            "the timeout must be named: {text}"
+        );
+        assert!(
+            text.contains("ai.api_timeout_secs"),
+            "the knob to raise must be named: {text}"
+        );
+        server.abort();
         Ok(())
     }
 

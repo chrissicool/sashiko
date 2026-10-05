@@ -269,6 +269,7 @@ pub struct OpenAiResponsesClient {
     /// works; see ResponsesStream.
     stream: bool,
     client: Client,
+    api_timeout_secs: u64,
 }
 
 impl OpenAiResponsesClient {
@@ -294,6 +295,7 @@ impl OpenAiResponsesClient {
             temperature_unsupported: AtomicBool::new(false),
             stream: false,
             client,
+            api_timeout_secs,
         })
     }
 
@@ -341,6 +343,7 @@ impl OpenAiResponsesClient {
             body,
             &self.temperature_unsupported,
             stream,
+            self.api_timeout_secs,
         )
         .await?;
         let details = response.usage.output_tokens_details.as_ref();
