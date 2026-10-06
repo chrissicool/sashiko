@@ -8798,7 +8798,9 @@ F:	drivers/net/ethernet/intel/e1000/
             let registry =
                 crate::baseline::BaselineRegistry::new(repo, None, Some(ProjectId::Gcc)).unwrap();
             assert_eq!(registry.mainline_ref(), "origin/master");
-            let candidates = registry.resolve_candidates(&[], "fix cleanup", None).await;
+            let candidates = registry
+                .resolve_candidates(&[], "fix cleanup", None, None)
+                .await;
             let names: Vec<_> = candidates
                 .iter()
                 .filter_map(|candidate| match candidate {
@@ -8827,7 +8829,9 @@ F:	drivers/net/ethernet/intel/e1000/
         ]);
         let registry =
             crate::baseline::BaselineRegistry::new(repo, None, Some(ProjectId::Gcc)).unwrap();
-        let candidates = registry.resolve_candidates(&[], "fix cleanup", None).await;
+        let candidates = registry
+            .resolve_candidates(&[], "fix cleanup", None, None)
+            .await;
         let mut resolved = None;
         for candidate in candidates {
             if let crate::baseline::BaselineResolution::RemoteTarget { url, name, .. } = &candidate
