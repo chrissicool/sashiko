@@ -214,9 +214,13 @@ impl ClassifyAiError for ClaudeError {
 pub(crate) const TRANSPORT_RETRY_AFTER: Duration = Duration::from_secs(30);
 
 /// Types a transport failure as transient unless retrying cannot fix it.
-pub(crate) fn transport_error(provider: &str, e: reqwest::Error) -> anyhow::Error {
+pub(crate) fn transport_error(
+    provider: &str,
+    e: reqwest::Error,
+    api_timeout_secs: u64,
+) -> anyhow::Error {
     let is_permanent = crate::ai::is_permanent_transport_error(&e);
-    let err_str = redact_secret(&format!("{:#}", anyhow::Error::from(e)));
+    let err_str = crate::ai::describe_transport_error(e, api_timeout_secs);
     if is_permanent {
         return anyhow::anyhow!("{provider} request failed: {err_str}");
     }
@@ -275,9 +279,11 @@ pub struct ClaudeClient {
     /// Ask for an event stream, which keeps bytes flowing while the model
     /// works; see claude_stream.
     stream: bool,
+    api_timeout_secs: u64,
 }
 
 impl ClaudeClient {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         model: String,
         enable_caching: bool,
@@ -286,6 +292,7 @@ impl ClaudeClient {
         thinking: Option<String>,
         effort: Option<String>,
         client_cert: Option<&std::path::Path>,
+        api_timeout_secs: u64,
     ) -> Result<Self> {
         let api_key = std::env::var("ANTHROPIC_API_KEY")
             .or_else(|_| std::env::var("ANTHROPIC_AUTH_TOKEN"))
@@ -294,8 +301,8 @@ impl ClaudeClient {
 
         let extra_headers = Self::parse_env_headers();
         let client = match client_cert {
-            Some(path) => Self::client_with_cert(path)?,
-            None => Self::client_builder()
+            Some(path) => Self::client_with_cert(path, api_timeout_secs)?,
+            None => Self::client_builder(api_timeout_secs)
                 .build()
                 .context("Failed to build Claude HTTP client")?,
         };
@@ -311,6 +318,7 @@ impl ClaudeClient {
             effort,
             extra_headers,
             stream: false,
+            api_timeout_secs,
         })
     }
 
@@ -320,7 +328,7 @@ impl ClaudeClient {
         self
     }
 
-    fn client_with_cert(path: &std::path::Path) -> Result<Client> {
+    fn client_with_cert(path: &std::path::Path, api_timeout_secs: u64) -> Result<Client> {
         let pem = std::fs::read(path)
             .with_context(|| format!("Failed to read client certificate {}", path.display()))?;
         let identity = reqwest::Identity::from_pem(&pem).with_context(|| {
@@ -329,7 +337,7 @@ impl ClaudeClient {
                 path.display()
             )
         })?;
-        Self::client_builder()
+        Self::client_builder(api_timeout_secs)
             .identity(identity)
             .build()
             .context("Failed to build Claude HTTP client")
@@ -339,8 +347,13 @@ impl ClaudeClient {
     /// some NAT and VPN relays leave keepalive probes unanswered.  reqwest's
     /// default keepalive and 30s TCP_USER_TIMEOUT then abort a live request,
     /// which is resent (and billed) in full.
-    fn client_builder() -> reqwest::ClientBuilder {
-        let builder = Client::builder().tcp_keepalive(None);
+    ///
+    /// Without a timeout a stalled request waits for ever, and the review
+    /// waits with it.
+    fn client_builder(api_timeout_secs: u64) -> reqwest::ClientBuilder {
+        let builder = Client::builder()
+            .timeout(Duration::from_secs(api_timeout_secs))
+            .tcp_keepalive(None);
         #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
         let builder = builder.tcp_user_timeout(None);
         builder
@@ -405,16 +418,18 @@ impl ClaudeClient {
             .await
         {
             Ok(res) => res,
-            Err(e) => return Err(transport_error("Claude", e)),
+            Err(e) => return Err(transport_error("Claude", e, self.api_timeout_secs)),
         };
 
         let status = res.status();
 
         if status.is_success() {
             let body_text = if body.stream && is_event_stream(&res) {
-                collect_stream(res).await?
+                collect_stream(res, self.api_timeout_secs).await?
             } else {
-                res.text().await.map_err(|e| transport_error("Claude", e))?
+                res.text()
+                    .await
+                    .map_err(|e| transport_error("Claude", e, self.api_timeout_secs))?
             };
             let response: ClaudeResponse =
                 serde_json::from_str(&body_text).context("Failed to parse Claude API response")?;
@@ -447,7 +462,7 @@ impl ClaudeClient {
 /// that ends before message_stop lost the generation on the way and is
 /// transient, like a dropped plain body; a stream that breaks the format
 /// is fatal, like a plain body that does not parse.
-async fn collect_stream(res: reqwest::Response) -> Result<String> {
+async fn collect_stream(res: reqwest::Response, api_timeout_secs: u64) -> Result<String> {
     let mut stream = MessageStream::new();
     match read_events(res, |event| stream.on_event(event)).await {
         Ok(StreamEnd::Terminal) => {}
@@ -463,7 +478,9 @@ async fn collect_stream(res: reqwest::Response) -> Result<String> {
             );
             return Err(ClaudeError::TransientError(TRANSPORT_RETRY_AFTER, detail).into());
         }
-        Err(ReadError::Transport(e)) => return Err(transport_error("Claude", e)),
+        Err(ReadError::Transport(e)) => {
+            return Err(transport_error("Claude", e, api_timeout_secs));
+        }
         Err(ReadError::Framing(e)) => {
             return Err(anyhow::anyhow!("Malformed Claude event stream: {e}"));
         }
@@ -961,6 +978,7 @@ mod tests {
                 None,
                 None,
                 None,
+                300,
             )
             .unwrap()
         };
@@ -993,6 +1011,7 @@ mod tests {
             None,
             None,
             Some(path),
+            300,
         )
     }
 
@@ -1112,6 +1131,7 @@ mod tests {
             effort: None,
             extra_headers: std::collections::HashMap::new(),
             stream: false,
+            api_timeout_secs: 300,
         }
     }
 
@@ -1211,7 +1231,7 @@ mod tests {
             .expect_err("connect should fail");
         let raw = e.to_string();
         assert!(raw.contains("hunter2"), "{raw}");
-        let err = transport_error("Claude", e);
+        let err = transport_error("Claude", e, 300);
         assert_eq!(
             crate::ai::classify_ai_error(&err),
             AiErrorClass::Transient {

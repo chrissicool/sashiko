@@ -12,9 +12,9 @@ allows the endpoint to send events during generation. TCP keepalive
 
 Streaming is opt-in for Claude Messages and for both OpenAI transports.
 See the [provider guide](../docs/llm-providers.md) for configuration.
-OpenAI's `api_timeout_secs` still covers the whole request, and Claude
-still sets no total request timeout. Stages receive a single response
-after assembly, and retries start the request again.
+`api_timeout_secs` still covers the whole request, generation included.
+Stages receive a single response after assembly, and retries start the
+request again.
 
 ## Reuse response handling
 
