@@ -1086,6 +1086,7 @@ impl Reviewer {
                     &all_files,
                     &subject,
                     body.as_deref(),
+                    patchset.date,
                     policy.as_ref(),
                     &recipients,
                 )
