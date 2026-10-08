@@ -33,6 +33,10 @@
 //! repository is touched, and so that the output settings pinned below, the
 //! ones that shape how commits, diffs and branch lists are printed, do not
 //! follow the user's git config.
+//!
+//! The same holds for the language git speaks. Callers match on its messages,
+//! such as "already exists" from `git remote add`, and a translated message
+//! never matches, so every command runs in the C locale.
 
 use std::path::Path;
 
@@ -102,8 +106,8 @@ const TEST_CONFIG_FILES: [(&str, &str); 2] = [
 ];
 
 /// Builds a git command of the given type with the inherited location
-/// variables removed and the output settings pinned, optionally anchored to
-/// a directory.
+/// variables removed, the output settings pinned and the C locale set,
+/// optionally anchored to a directory.
 macro_rules! git_command {
     ($command:ty, $directory:expr) => {{
         let mut command = <$command>::new("git");
@@ -119,6 +123,7 @@ macro_rules! git_command {
         for setting in PINNED_OUTPUT_CONFIG {
             command.arg("-c").arg(setting);
         }
+        command.env("LC_ALL", "C");
         if let Some(directory) = $directory {
             command.current_dir(directory);
         }
@@ -249,6 +254,23 @@ mod tests {
         }
         assert_eq!(command.as_std().get_current_dir(), None);
         assert!(command.get_kill_on_drop());
+    }
+
+    /// Messages that callers match on have to come out untranslated.
+    #[test]
+    fn test_every_command_runs_in_the_c_locale() {
+        fn locale<'a, I>(mut envs: I) -> Option<&'a OsStr>
+        where
+            I: Iterator<Item = (&'a OsStr, Option<&'a OsStr>)>,
+        {
+            envs.find(|(name, _)| *name == "LC_ALL")
+                .and_then(|(_, value)| value)
+        }
+
+        let c = Some(OsStr::new("C"));
+        assert_eq!(locale(in_dir("/tmp").get_envs()), c);
+        assert_eq!(locale(in_dir_async("/tmp").as_std().get_envs()), c);
+        assert_eq!(locale(detached_async().as_std().get_envs()), c);
     }
 
     fn resolved_git_dir(command: &mut std::process::Command) -> PathBuf {
