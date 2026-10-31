@@ -815,7 +815,7 @@ async fn resolve_symbol_definitions_with_pathspecs(
 
     for batch in symbols.chunks(effective_batch_size) {
         let regex_pattern = format!(
-            "^((struct|class|enum|union)\\s+(?:GTY\\s*\\(\\(.*?\\)\\)\\s+)?({0})\\b|#define\\s+({0})\\b|([a-zA-Z_][a-zA-Z0-9_ \\t*:<>]+\\s+)?({0})\\s*\\()",
+            "^((struct|class|enum|union)[[:space:]]+(GTY[[:space:]]*\\(\\(.*\\)\\)[[:space:]]+)?({0})([^[:alnum:]_]|$)|#define[[:space:]]+({0})([^[:alnum:]_]|$)|([[:alpha:]_][[:alnum:]_[:space:]*:<>]+[[:space:]]+)?({0})[[:space:]]*\\()",
             batch.join("|")
         );
 
@@ -827,7 +827,7 @@ async fn resolve_symbol_definitions_with_pathspecs(
             .arg("-z")
             .arg("-n")
             .arg("-I")
-            .arg("-P")
+            .arg("-E")
             .arg("-e")
             .arg(&regex_pattern)
             .arg(&snapshot.sha)
