@@ -1208,6 +1208,12 @@ mod tests {
                 .ingest_filter_for_nntp_group("org.kernel.vger.linux-ext4")
                 .is_some()
         );
+        // A missing file loads as the defaults, which do not mute, so this
+        // fails unless the shipped file is there and read.
+        let openbsd_config = EmailPolicyConfig::load("projects/openbsd/mailing_lists.toml")
+            .expect("Production projects/openbsd/mailing_lists.toml failed to parse");
+        assert!(openbsd_config.defaults.mute_all);
+        assert!(openbsd_config.tracked_nntp_groups().is_empty());
     }
 
     /// The documented example parses, and so does every commented-out
