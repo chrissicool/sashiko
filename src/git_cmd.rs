@@ -165,6 +165,29 @@ pub fn detached_async() -> tokio::process::Command {
     command
 }
 
+/// Whether this host's git can run `git grep -P`.
+///
+/// Perl-compatible regular expressions are an optional build feature of git,
+/// and a git built without them refuses `-P` outright. There callers fall back
+/// to POSIX extended regular expressions. The answer cannot change while the
+/// process runs, so it is worked out once.
+pub fn has_pcre() -> bool {
+    static HAS_PCRE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS_PCRE.get_or_init(|| {
+        // git compiles the pattern before it looks at a file, so an empty
+        // directory is enough: a git with PCRE finds nothing and exits 1, one
+        // without it fails before searching. The pattern must not be a plain
+        // string, which git matches as fixed text without ever reaching PCRE.
+        let Ok(empty) = tempfile::tempdir() else {
+            return false;
+        };
+        in_dir(empty.path())
+            .args(["grep", "--no-index", "-q", "-P", "-e", "(?:x)"])
+            .output()
+            .is_ok_and(|output| output.status.code() == Some(1))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

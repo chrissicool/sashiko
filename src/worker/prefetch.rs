@@ -814,10 +814,28 @@ async fn resolve_symbol_definitions_with_pathspecs(
     let revision_prefix = format!("{}:", snapshot.sha);
 
     for batch in symbols.chunks(effective_batch_size) {
-        let regex_pattern = format!(
-            "^((struct|class|enum|union)\\s+(?:GTY\\s*\\(\\(.*?\\)\\)\\s+)?({0})\\b|#define\\s+({0})\\b|([a-zA-Z_][a-zA-Z0-9_ \\t*:<>]+\\s+)?({0})\\s*\\()",
-            batch.join("|")
-        );
+        let alternatives = batch.join("|");
+        let (regex_flag, regex_pattern) = if crate::git_cmd::has_pcre() {
+            (
+                "-P",
+                format!(
+                    "^((struct|class|enum|union)\\s+(?:GTY\\s*\\(\\(.*?\\)\\)\\s+)?({0})\\b|#define\\s+({0})\\b|([a-zA-Z_][a-zA-Z0-9_ \\t*:<>]+\\s+)?({0})\\s*\\()",
+                    alternatives
+                ),
+            )
+        } else {
+            // The same pattern in POSIX extended regular expressions. Gets
+            // handled by system regcomp(): \s and \b become character classes,
+            // and the optional GTY((...)) marker is an ordinary group with a
+            // greedy match. Runs much slower than PCRE.
+            (
+                "-E",
+                format!(
+                    "^((struct|class|enum|union)[[:space:]]+(GTY[[:space:]]*\\(\\(.*\\)\\)[[:space:]]+)?({0})([^[:alnum:]_]|$)|#define[[:space:]]+({0})([^[:alnum:]_]|$)|([[:alpha:]_][[:alnum:]_[:space:]*:<>]+[[:space:]]+)?({0})[[:space:]]*\\()",
+                    alternatives
+                ),
+            )
+        };
 
         let mut cmd = crate::git_cmd::in_dir_async(repository);
         cmd.args(["-c", "safe.bareRepository=all"])
@@ -827,7 +845,7 @@ async fn resolve_symbol_definitions_with_pathspecs(
             .arg("-z")
             .arg("-n")
             .arg("-I")
-            .arg("-P")
+            .arg(regex_flag)
             .arg("-e")
             .arg(&regex_pattern)
             .arg(&snapshot.sha)
