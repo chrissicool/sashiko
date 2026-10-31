@@ -128,6 +128,8 @@ fn parse_pickaxe_flag(args: &Value) -> Result<Option<String>> {
         !raw.contains('\0') && raw.len() <= 1024,
         "Invalid pickaxe string"
     );
+    // git compiles a -G pattern with the system regcomp() as an extended
+    // regular expression, never as PCRE, so only POSIX ERE is portable.
     let prefix = if pickaxe_regex { "-G" } else { "-S" };
     // Attached flag form prevents a leading dash in raw from being parsed as a git option.
     Ok(Some(format!("{prefix}{raw}")))
@@ -297,7 +299,7 @@ impl LlmTool<SashikoToolContext> for GitLogTool {
                     "required": ["path"]
                 },
                 "pickaxe": { "type": "string", "description": "Filter commits that add/remove occurrences of this string (-S) or match this diff regex (-G when pickaxe_regex is true)." },
-                "pickaxe_regex": { "type": "boolean", "description": "If true, treat pickaxe as a diff regex (-G) instead of a literal count search (-S). Default: false." },
+                "pickaxe_regex": { "type": "boolean", "description": "If true, treat pickaxe as a diff regex (-G) instead of a literal count search (-S). Only POSIX extended regular expressions (ERE) are supported. Default: false." },
                 "oneline": { "type": "boolean", "description": "If true, format commit headers concisely with --oneline. Default: false." }
             },
             "required": ["range"]

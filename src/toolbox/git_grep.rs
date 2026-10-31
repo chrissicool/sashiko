@@ -34,16 +34,27 @@ impl LlmTool<SashikoToolContext> for GitGrepTool {
     }
 
     fn parameters(&self) -> Value {
+        let (pattern_description, is_literal_description) = if crate::git_cmd::has_pcre() {
+            (
+                "Regex or literal pattern to search.",
+                "If true, treats pattern as literal fixed string rather than PCRE regex.",
+            )
+        } else {
+            (
+                "Pattern to search, or a literal string if is_literal is true. Only POSIX extended regular expressions (ERE) are supported.",
+                "If true, treats pattern as literal fixed string rather than POSIX extended regex.",
+            )
+        };
         json!({
             "type": "object",
             "properties": {
                 "revision": { "type": "string", "description": "Git commit SHA or reference to search at." },
-                "pattern": { "type": "string", "description": "Regex or literal pattern to search." },
+                "pattern": { "type": "string", "description": pattern_description },
                 "path": { "type": "string", "description": "Relative paths or pathspecs to restrict search (optional). Highly recommended to scope to the modified subsystem directory (e.g. 'net/mptcp/') to avoid extremely expensive tree-wide searches." },
                 "context_lines": { "type": "integer", "description": "Context lines to show. Default: 0." },
                 "function_context": { "type": "boolean", "description": "If true, show the entire enclosing function or block for each match (-W). Eliminates follow-up file reads when inspecting callers. Default: false." },
                 "count_only": { "type": "boolean", "description": "If true, returns file names and match counts only. Recommended for cheap broad searches." },
-                "is_literal": { "type": "boolean", "description": "If true, treats pattern as literal fixed string rather than PCRE regex." }
+                "is_literal": { "type": "boolean", "description": is_literal_description }
             },
             "required": ["revision", "pattern"]
         })
@@ -106,8 +117,10 @@ impl LlmTool<SashikoToolContext> for GitGrepTool {
 
         if is_literal {
             cmd.arg("-F");
-        } else {
+        } else if crate::git_cmd::has_pcre() {
             cmd.arg("-P");
+        } else {
+            cmd.arg("-E");
         }
 
         cmd.arg("-e").arg(pattern).arg(revision);
