@@ -151,6 +151,9 @@ impl BugWorker {
     pub fn with_project(mut self, project: crate::project::ProjectId) -> Self {
         self.project = project;
         let bug_tool = match project {
+            crate::project::ProjectId::OpenBsd => {
+                crate::project::openbsd_bug_pipeline_unsupported()
+            }
             crate::project::ProjectId::Linux => "sashiko:linux_bug",
             crate::project::ProjectId::Sashiko => "sashiko:sashiko_bug",
             crate::project::ProjectId::Gcc => "sashiko:gcc_bug",
@@ -299,6 +302,9 @@ impl BugWorker {
                             None,
                             self.project,
                         );
+                        if proj == crate::project::ProjectId::OpenBsd {
+                            crate::project::openbsd_bug_pipeline_unsupported()
+                        }
                         if let Some((_, bugs)) = untouched.iter_mut().find(|(p, _)| *p == proj) {
                             bugs.push(bug);
                         }
@@ -594,6 +600,9 @@ impl BugWorker {
             crate::project::ProjectId::Gcc => "sashiko:gcc_bug:security_eval",
             crate::project::ProjectId::Qemu => "sashiko:qemu_bug:security_eval",
             crate::project::ProjectId::Zephyr => "sashiko:zephyr_bug:security_eval",
+            crate::project::ProjectId::OpenBsd => {
+                crate::project::openbsd_bug_pipeline_unsupported()
+            }
         }
     }
 
@@ -1043,6 +1052,9 @@ impl BugWorker {
             self.project,
         );
         let bug_tool = match effective_project {
+            crate::project::ProjectId::OpenBsd => {
+                crate::project::openbsd_bug_pipeline_unsupported()
+            }
             crate::project::ProjectId::Linux => "sashiko:linux_bug",
             crate::project::ProjectId::Sashiko => "sashiko:sashiko_bug",
             crate::project::ProjectId::Gcc => "sashiko:gcc_bug",

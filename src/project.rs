@@ -29,6 +29,17 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+/// The OpenBSD project reports a pre-existing problem in the review it came
+/// from instead of recording it in the bug database, so it never reaches the
+/// bug pipeline. The daemon refuses to start with `linux_bug.enabled` set
+/// under that project, which is what keeps every call to this out of reach.
+///
+/// This lives here rather than beside the pipeline because the pipeline is
+/// gated behind the `server` feature and some of its callers are not.
+pub fn openbsd_bug_pipeline_unsupported() -> ! {
+    unreachable!("the OpenBSD project does not use the bug pipeline")
+}
+
 /// The codebase under review.
 ///
 /// Linux is the default so that an existing deployment, which names no project
@@ -42,6 +53,9 @@ pub enum ProjectId {
     Gcc,
     Qemu,
     Zephyr,
+    // clap would spell this "open-bsd"; serde and FromStr read "openbsd".
+    #[value(name = "openbsd")]
+    OpenBsd,
 }
 
 impl ProjectId {
@@ -54,6 +68,7 @@ impl ProjectId {
             ProjectId::Gcc => "gcc",
             ProjectId::Qemu => "qemu",
             ProjectId::Zephyr => "zephyr",
+            ProjectId::OpenBsd => "openbsd",
         }
     }
 
@@ -65,13 +80,14 @@ impl ProjectId {
             ProjectId::Gcc => "GCC",
             ProjectId::Qemu => "QEMU",
             ProjectId::Zephyr => "Zephyr",
+            ProjectId::OpenBsd => "OpenBSD",
         }
     }
 
     /// The upstream development branch, independent of a fork's URL.
     pub fn mainline_branch(self) -> &'static str {
         match self {
-            ProjectId::Linux | ProjectId::Gcc | ProjectId::Qemu => "master",
+            ProjectId::Linux | ProjectId::Gcc | ProjectId::Qemu | ProjectId::OpenBsd => "master",
             ProjectId::Sashiko | ProjectId::Zephyr => "main",
         }
     }
@@ -93,6 +109,7 @@ impl ProjectId {
                     || url.contains("qemu/qemu")
             }
             ProjectId::Zephyr => url.contains("zephyrproject-rtos/zephyr"),
+            ProjectId::OpenBsd => url.contains("openbsd/src"),
         }
     }
 
@@ -112,6 +129,7 @@ impl ProjectId {
             ProjectId::Gcc => "gcc",
             ProjectId::Qemu => "qemu",
             ProjectId::Zephyr => "zephyr",
+            ProjectId::OpenBsd => "openbsd",
         }
     }
 
@@ -123,6 +141,12 @@ impl ProjectId {
         match self {
             ProjectId::Linux => true,
             ProjectId::Sashiko | ProjectId::Gcc | ProjectId::Qemu | ProjectId::Zephyr => false,
+            // OpenBSD has no MAINTAINERS file; the tree is maintained by
+            // developers reachable on tech@ rather than by a per-subsystem
+            // index, so there is nothing to parse and everything downstream
+            // of one -- section attribution, maintainer access -- does not
+            // apply. Access comes from the [server.acl] lists instead.
+            ProjectId::OpenBsd => false,
         }
     }
 
@@ -137,9 +161,28 @@ impl ProjectId {
             ProjectId::Linux => {
                 crate::authority::TrustedBots(&["lkp@intel.com", "*@syzkaller.appspotmail.com"])
             }
-            ProjectId::Sashiko | ProjectId::Gcc | ProjectId::Qemu | ProjectId::Zephyr => {
-                crate::authority::TrustedBots(&[])
-            }
+            ProjectId::Sashiko
+            | ProjectId::Gcc
+            | ProjectId::Qemu
+            | ProjectId::Zephyr
+            | ProjectId::OpenBsd => crate::authority::TrustedBots(&[]),
+        }
+    }
+
+    /// Whether a pre-existing problem stays in the review it was found in,
+    /// whatever `report_preexisting` was asked for.
+    ///
+    /// OpenBSD has no bug database to hand such a problem to: tech@ is the only
+    /// place a reader will see it, so it goes into the reply, flagged as not the
+    /// submitter's doing.
+    pub fn reports_preexisting_in_review(self) -> bool {
+        match self {
+            ProjectId::Linux
+            | ProjectId::Sashiko
+            | ProjectId::Gcc
+            | ProjectId::Qemu
+            | ProjectId::Zephyr => false,
+            ProjectId::OpenBsd => true,
         }
     }
 
@@ -152,6 +195,7 @@ impl ProjectId {
             ProjectId::Gcc => "projects/gcc/mailing_lists.toml",
             ProjectId::Qemu => "projects/qemu/mailing_lists.toml",
             ProjectId::Zephyr => "projects/zephyr/mailing_lists.toml",
+            ProjectId::OpenBsd => "projects/openbsd/mailing_lists.toml",
         }
     }
 
@@ -164,6 +208,7 @@ impl ProjectId {
             ProjectId::Gcc => "projects/gcc/bugs_access.toml",
             ProjectId::Qemu => "projects/qemu/bugs_access.toml",
             ProjectId::Zephyr => "projects/zephyr/bugs_access.toml",
+            ProjectId::OpenBsd => "projects/openbsd/bugs_access.toml",
         }
     }
 
@@ -193,6 +238,10 @@ impl ProjectId {
             },
             ProjectId::Zephyr => Upstream {
                 url: "https://github.com/zephyrproject-rtos/zephyr.git",
+                seed: Seed::None,
+            },
+            ProjectId::OpenBsd => Upstream {
+                url: "https://github.com/openbsd/src.git",
                 seed: Seed::None,
             },
         }
@@ -241,6 +290,7 @@ impl FromStr for ProjectId {
             "gcc" => Ok(ProjectId::Gcc),
             "qemu" => Ok(ProjectId::Qemu),
             "zephyr" => Ok(ProjectId::Zephyr),
+            "openbsd" => Ok(ProjectId::OpenBsd),
             _ => Err(UnknownProject(s.to_string())),
         }
     }
@@ -280,6 +330,7 @@ impl ProjectId {
         ProjectId::Gcc,
         ProjectId::Qemu,
         ProjectId::Zephyr,
+        ProjectId::OpenBsd,
     ];
 }
 
@@ -315,10 +366,11 @@ mod tests {
                 | ProjectId::Sashiko
                 | ProjectId::Gcc
                 | ProjectId::Qemu
-                | ProjectId::Zephyr => {}
+                | ProjectId::Zephyr
+                | ProjectId::OpenBsd => {}
             }
         }
-        assert_eq!(ProjectId::ALL.len(), 5);
+        assert_eq!(ProjectId::ALL.len(), 6);
     }
 
     #[test]
@@ -336,6 +388,7 @@ mod tests {
         assert_eq!(ProjectId::Gcc.display_name(), "GCC");
         assert_eq!(ProjectId::Qemu.display_name(), "QEMU");
         assert_eq!(ProjectId::Zephyr.display_name(), "Zephyr");
+        assert_eq!(ProjectId::OpenBsd.display_name(), "OpenBSD");
     }
 
     #[test]
@@ -395,6 +448,17 @@ mod tests {
         assert_eq!(ProjectId::Sashiko.prompt_dir(), "sashiko");
         assert_eq!(ProjectId::Qemu.prompt_dir(), "qemu");
         assert_eq!(ProjectId::Zephyr.prompt_dir(), "zephyr");
+        assert_eq!(ProjectId::OpenBsd.prompt_dir(), "openbsd");
+    }
+
+    #[test]
+    fn test_reports_preexisting_in_review() {
+        assert!(!ProjectId::Linux.reports_preexisting_in_review());
+        assert!(!ProjectId::Sashiko.reports_preexisting_in_review());
+        assert!(!ProjectId::Gcc.reports_preexisting_in_review());
+        assert!(!ProjectId::Qemu.reports_preexisting_in_review());
+        assert!(!ProjectId::Zephyr.reports_preexisting_in_review());
+        assert!(ProjectId::OpenBsd.reports_preexisting_in_review());
     }
 
     #[test]

@@ -1143,6 +1143,14 @@ async fn run_daemon(
         return Err(format_daemon_startup_error(settings_path, &reason).into());
     }
 
+    if settings.linux_bug.enabled && project == ProjectId::OpenBsd {
+        let reason = "linux_bug.enabled is not supported with project kind \"openbsd\": \
+                      OpenBSD reports a pre-existing problem in the review it came from \
+                      rather than recording it in the bug database";
+        error!("Refusing to start: {}", reason);
+        return Err(reason.into());
+    }
+
     if let Err(reason) = settings.validate_sign_in_delivery() {
         return Err(format_daemon_startup_error(settings_path, &reason).into());
     }
@@ -3135,6 +3143,7 @@ async fn handle_review_command(
         None
     };
 
+    let report_preexisting = report_preexisting || project.reports_preexisting_in_review();
     let result = run_git_review(
         repo_path,
         input.clone(),
@@ -3667,6 +3676,16 @@ async fn handle_bugs_evaluate_security_command(
     mut settings: Settings,
     format: OutputFormat,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // The bug pipeline asserts it is never reached for OpenBSD; refuse here,
+    // where the reason can still be told to the operator.
+    if project == ProjectId::OpenBsd {
+        return Err(
+            "bug security evaluation is not supported with project kind \"openbsd\": \
+                    OpenBSD reports a pre-existing problem in the review it came from \
+                    rather than recording it in the bug database"
+                .into(),
+        );
+    }
     if let Some(db_path) = db_override {
         settings.database.url = db_path.to_string_lossy().into_owned();
     }
