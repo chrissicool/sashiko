@@ -615,6 +615,7 @@ async fn submit_over_http(db: &Database, raw: String) -> String {
         skip_subjects,
         only_subjects,
         submitted_at,
+        reading: sashiko::patch::MailReading::FormatPatch,
     }
     .into_articles()
     .unwrap();
@@ -664,7 +665,8 @@ async fn ingest_list_messages(db: &Database, messages: &[&[u8]]) {
     let policy = sashiko::email_policy::EmailPolicyConfig::default();
     let review_settings = Settings::new().unwrap().review;
     for (article, raw) in messages.iter().enumerate() {
-        let (mut metadata, patch) = sashiko::patch::parse_email(raw).unwrap();
+        let (mut metadata, patch) =
+            sashiko::patch::parse_email(raw, sashiko::patch::MailReading::FormatPatch).unwrap();
         metadata.received_date = Some(2000);
         let article = ParsedArticle {
             group: "test.list".to_string(),
