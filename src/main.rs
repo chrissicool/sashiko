@@ -1247,6 +1247,7 @@ async fn run_daemon(
         }
     };
 
+    let reading = settings.mailing_lists.reading();
     let parser_handle = tokio::spawn(async move {
         debug!("Parser Dispatcher started");
         while let Some(event) = raw_rx.recv().await {
@@ -1324,6 +1325,7 @@ async fn run_daemon(
                         to: "submitted".to_string(),
                         cc: "".to_string(),
                         is_patch_or_cover: true,
+                        is_reply_patch: false,
                         version: None,
                         body: message.clone(),
                     };
@@ -1400,6 +1402,7 @@ async fn run_daemon(
                             skip_subjects,
                             only_subjects,
                             submitted_at,
+                            reading,
                         };
                         // Offload parsing
                         let articles =
@@ -1432,7 +1435,7 @@ async fn run_daemon(
 
                         // Offload CPU parsing to blocking thread pool
                         let parse_result = tokio::task::spawn_blocking(move || {
-                            sashiko::patch::parse_email(&bytes)
+                            sashiko::patch::parse_email(&bytes, reading)
                         })
                         .await;
 
@@ -4660,6 +4663,12 @@ async fn process_parsed_article(
         }
     }
 
+    // The rich reading takes a diff a reply's sender wrote as a patch of its
+    // own, whoever sent it, when it is not the author's next version.
+    if !metadata.is_patch_or_cover && metadata.is_reply_patch && patch_opt.is_some() {
+        metadata.is_patch_or_cover = true;
+    }
+
     let cover_letter_id: Option<String> = if group == "git-fetch" {
         // Always use root_msg_id for git-fetch to match the placeholder ID
         Some(root_msg_id.clone())
@@ -5143,6 +5152,8 @@ struct RawMboxSubmission {
     skip_subjects: Option<Vec<String>>,
     only_subjects: Option<Vec<String>>,
     submitted_at: Option<i64>,
+    /// How the deployment's lists are read: the mbox is mail like any other.
+    reading: sashiko::patch::MailReading,
 }
 
 #[cfg(feature = "server")]
@@ -5164,7 +5175,7 @@ impl RawMboxSubmission {
 
         let mut articles = Vec::with_capacity(count);
         for msg_raw in messages {
-            match sashiko::patch::parse_email(&msg_raw) {
+            match sashiko::patch::parse_email(&msg_raw, self.reading) {
                 Ok((mut metadata, patch)) => {
                     if self.submitted_at.is_some() {
                         metadata.received_date = self.submitted_at;
@@ -6930,7 +6941,8 @@ mod tests {
         let review_settings = Settings::new().unwrap().review;
 
         for raw in messages {
-            let (mut metadata, patch) = sashiko::patch::parse_email(raw).unwrap();
+            let (mut metadata, patch) =
+                sashiko::patch::parse_email(raw, sashiko::patch::MailReading::FormatPatch).unwrap();
             metadata.received_date = Some(received_date);
             let article = ParsedArticle {
                 group: "api-submit".to_string(),
@@ -7071,6 +7083,7 @@ mod tests {
                 to: "linux-kernel@vger.kernel.org".to_string(),
                 cc: "".to_string(),
                 is_patch_or_cover: true,
+                is_reply_patch: false,
                 version: None,
                 body: "diff 1".to_string(),
             }),
@@ -7107,6 +7120,7 @@ mod tests {
                 to: "linux-kernel@vger.kernel.org".to_string(),
                 cc: "".to_string(),
                 is_patch_or_cover: true,
+                is_reply_patch: false,
                 version: None,
                 body: "diff 2".to_string(),
             }),
