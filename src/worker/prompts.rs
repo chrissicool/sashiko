@@ -69,6 +69,9 @@ use crate::workflows::linux_patch_review::{
 use crate::workflows::llvm_patch_review::{
     build_llvm_patch_review_workflow_with_effort, llvm_system_prompt,
 };
+use crate::workflows::openbsd_patch_review::{
+    build_openbsd_patch_review_workflow_with_effort, openbsd_system_prompt,
+};
 use crate::workflows::qemu_patch_review::{
     build_qemu_patch_review_workflow_with_effort, qemu_system_prompt,
 };
@@ -437,7 +440,8 @@ impl Worker {
             | ProjectId::Zephyr
             | ProjectId::E2fsprogs
             | ProjectId::Llvm
-            | ProjectId::BinutilsGdb => build_follow_up_series_context(
+            | ProjectId::BinutilsGdb
+            | ProjectId::OpenBsd => build_follow_up_series_context(
                 self.series_range.as_deref(),
                 &patchset,
                 &target_commit_sha,
@@ -543,6 +547,7 @@ impl Worker {
                 ProjectId::E2fsprogs => e2fsprogs_system_prompt(true),
                 ProjectId::Llvm => llvm_system_prompt(true),
                 ProjectId::BinutilsGdb => binutils_gdb_system_prompt(true),
+                ProjectId::OpenBsd => openbsd_system_prompt(true),
             };
             let rendered_sys = sys_template.render_for_log(&state);
             self.global_history.push(AiMessage {
@@ -592,6 +597,11 @@ impl Worker {
                 self.effort,
             ),
             ProjectId::BinutilsGdb => build_binutils_gdb_patch_review_workflow_with_effort(
+                self.max_interactions,
+                self.temperature,
+                self.effort,
+            ),
+            ProjectId::OpenBsd => build_openbsd_patch_review_workflow_with_effort(
                 self.max_interactions,
                 self.temperature,
                 self.effort,
@@ -1055,6 +1065,21 @@ mod tests {
                 "post-verification",
                 "report",
                 "summary"
+            ]
+        );
+        assert_eq!(
+            crate::workflows::planned_stages_from(
+                ProjectId::OpenBsd,
+                &["goal", "implementation", "locking"]
+            ),
+            [
+                "goal",
+                "implementation",
+                "locking",
+                "deduplication",
+                "verification",
+                "post-verification",
+                "report"
             ]
         );
         assert_eq!(

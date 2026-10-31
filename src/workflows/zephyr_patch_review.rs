@@ -791,7 +791,7 @@ fn flatten_single_line(text: &str) -> String {
 /// post-verification. Post-verification batches run after verification and
 /// see none of each other's work, so without this list a batch can confirm,
 /// under another ID, a defect verification already reported.
-fn render_validated_findings(state: &ZephyrPatchReviewState) -> String {
+pub(crate) fn render_validated_findings(state: &ZephyrPatchReviewState) -> String {
     if state.verification_findings.is_empty() {
         return "(none)".to_string();
     }

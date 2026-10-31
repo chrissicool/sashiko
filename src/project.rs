@@ -29,6 +29,17 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+/// The OpenBSD project has no bug pipeline: there are no OpenBSD bug prompts,
+/// severity guide or bug workflows. The daemon refuses to start with
+/// `linux_bug.enabled` set under that project, which is what keeps every call
+/// to this out of reach.
+///
+/// This lives here rather than beside the pipeline because the pipeline is
+/// gated behind the `server` feature and some of its callers are not.
+pub fn openbsd_bug_pipeline_unsupported() -> ! {
+    unreachable!("the OpenBSD project does not use the bug pipeline")
+}
+
 /// The codebase under review.
 ///
 /// Linux is the default so that an existing deployment, which names no project
@@ -46,6 +57,9 @@ pub enum ProjectId {
     Llvm,
     #[serde(rename = "binutils-gdb")]
     BinutilsGdb,
+    // clap would spell this "open-bsd"; serde and FromStr read "openbsd".
+    #[value(name = "openbsd")]
+    OpenBsd,
 }
 
 impl ProjectId {
@@ -61,6 +75,7 @@ impl ProjectId {
             ProjectId::E2fsprogs => "e2fsprogs",
             ProjectId::Llvm => "llvm",
             ProjectId::BinutilsGdb => "binutils-gdb",
+            ProjectId::OpenBsd => "openbsd",
         }
     }
 
@@ -75,6 +90,7 @@ impl ProjectId {
             ProjectId::E2fsprogs => "e2fsprogs",
             ProjectId::Llvm => "LLVM",
             ProjectId::BinutilsGdb => "binutils-gdb",
+            ProjectId::OpenBsd => "OpenBSD",
         }
     }
 
@@ -85,7 +101,8 @@ impl ProjectId {
             | ProjectId::Gcc
             | ProjectId::Qemu
             | ProjectId::E2fsprogs
-            | ProjectId::BinutilsGdb => "master",
+            | ProjectId::BinutilsGdb
+            | ProjectId::OpenBsd => "master",
             ProjectId::Sashiko | ProjectId::Zephyr | ProjectId::Llvm => "main",
         }
     }
@@ -118,6 +135,7 @@ impl ProjectId {
                     || url.contains("llvm.org/git/llvm")
             }
             ProjectId::BinutilsGdb => url.contains("binutils-gdb"),
+            ProjectId::OpenBsd => url.contains("openbsd/src"),
         }
     }
 
@@ -140,6 +158,7 @@ impl ProjectId {
             ProjectId::E2fsprogs => "e2fsprogs",
             ProjectId::Llvm => "llvm",
             ProjectId::BinutilsGdb => "binutils-gdb",
+            ProjectId::OpenBsd => "openbsd",
         }
     }
 
@@ -157,6 +176,12 @@ impl ProjectId {
             | ProjectId::E2fsprogs
             | ProjectId::Llvm
             | ProjectId::BinutilsGdb => false,
+            // OpenBSD has no MAINTAINERS file; the tree is maintained by
+            // developers reachable on tech@ rather than by a per-subsystem
+            // index, so there is nothing to parse and everything downstream
+            // of one -- section attribution, maintainer access -- does not
+            // apply. Access comes from the [server.acl] lists instead.
+            ProjectId::OpenBsd => false,
         }
     }
 
@@ -177,7 +202,8 @@ impl ProjectId {
             | ProjectId::Zephyr
             | ProjectId::E2fsprogs
             | ProjectId::Llvm
-            | ProjectId::BinutilsGdb => crate::authority::TrustedBots(&[]),
+            | ProjectId::BinutilsGdb
+            | ProjectId::OpenBsd => crate::authority::TrustedBots(&[]),
         }
     }
 
@@ -193,6 +219,7 @@ impl ProjectId {
             ProjectId::E2fsprogs => "projects/e2fsprogs/mailing_lists.toml",
             ProjectId::Llvm => "projects/llvm/mailing_lists.toml",
             ProjectId::BinutilsGdb => "projects/binutils-gdb/mailing_lists.toml",
+            ProjectId::OpenBsd => "projects/openbsd/mailing_lists.toml",
         }
     }
 
@@ -208,6 +235,7 @@ impl ProjectId {
             ProjectId::E2fsprogs => "projects/e2fsprogs/bugs_access.toml",
             ProjectId::Llvm => "projects/llvm/bugs_access.toml",
             ProjectId::BinutilsGdb => "projects/binutils-gdb/bugs_access.toml",
+            ProjectId::OpenBsd => "projects/openbsd/bugs_access.toml",
         }
     }
 
@@ -250,6 +278,10 @@ impl ProjectId {
             ProjectId::BinutilsGdb => Upstream {
                 url: "https://sourceware.org/git/binutils-gdb.git",
                 seed: Seed::Mirror("https://github.com/gnutools/binutils-gdb.git"),
+            },
+            ProjectId::OpenBsd => Upstream {
+                url: "https://github.com/openbsd/src.git",
+                seed: Seed::None,
             },
         }
     }
@@ -300,6 +332,7 @@ impl FromStr for ProjectId {
             "e2fsprogs" => Ok(ProjectId::E2fsprogs),
             "llvm" => Ok(ProjectId::Llvm),
             "binutils-gdb" => Ok(ProjectId::BinutilsGdb),
+            "openbsd" => Ok(ProjectId::OpenBsd),
             _ => Err(UnknownProject(s.to_string())),
         }
     }
@@ -342,6 +375,7 @@ impl ProjectId {
         ProjectId::E2fsprogs,
         ProjectId::Llvm,
         ProjectId::BinutilsGdb,
+        ProjectId::OpenBsd,
     ];
 }
 
@@ -380,10 +414,11 @@ mod tests {
                 | ProjectId::Zephyr
                 | ProjectId::E2fsprogs
                 | ProjectId::Llvm
-                | ProjectId::BinutilsGdb => {}
+                | ProjectId::BinutilsGdb
+                | ProjectId::OpenBsd => {}
             }
         }
-        assert_eq!(ProjectId::ALL.len(), 8);
+        assert_eq!(ProjectId::ALL.len(), 9);
     }
 
     #[test]
@@ -404,6 +439,7 @@ mod tests {
         assert_eq!(ProjectId::E2fsprogs.display_name(), "e2fsprogs");
         assert_eq!(ProjectId::Llvm.display_name(), "LLVM");
         assert_eq!(ProjectId::BinutilsGdb.display_name(), "binutils-gdb");
+        assert_eq!(ProjectId::OpenBsd.display_name(), "OpenBSD");
     }
 
     #[test]
@@ -463,6 +499,7 @@ mod tests {
         assert_eq!(ProjectId::Sashiko.prompt_dir(), "sashiko");
         assert_eq!(ProjectId::Qemu.prompt_dir(), "qemu");
         assert_eq!(ProjectId::Zephyr.prompt_dir(), "zephyr");
+        assert_eq!(ProjectId::OpenBsd.prompt_dir(), "openbsd");
     }
 
     #[test]
