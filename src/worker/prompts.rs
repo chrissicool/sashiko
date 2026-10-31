@@ -449,20 +449,22 @@ impl Worker {
             ),
         };
 
+        // Notes are chosen by the paths of the applied commit. A mailed diff
+        // may name its files relative to wherever it was made, which the
+        // patch application resolved against the tree.
         let code_notes = if self.use_code_notes {
             select_code_notes(
                 worktree_path,
                 &self.prompts.base_dir,
                 &baseline_sha,
-                &target_commit_diff_only,
+                &target_commit_diff,
                 self.code_notes_scope,
             )
             .await
         } else {
             String::new()
         };
-        let maintainer_notes =
-            select_maintainer_notes(&self.prompts.base_dir, &target_commit_diff_only);
+        let maintainer_notes = select_maintainer_notes(&self.prompts.base_dir, &target_commit_diff);
         let kernel_threat_model = if self.project == ProjectId::Linux {
             crate::threat_model::KernelThreatModel::load(worktree_path).await
         } else {
