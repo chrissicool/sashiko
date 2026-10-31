@@ -979,6 +979,7 @@ pub static BINUTILS_GDB_VERIFICATION_PROFILE:
     crate::workflows::verification_shards::VerificationShardProfile {
         stage_name: "verification",
         instruction: STAGE_VERIFICATION_INSTRUCTION,
+        instruction_files: &[],
         problem_rule: r#""problem" (a short naming string under 80 characters starting with a binutils-gdb component prefix like 'bfd:', 'opcodes:', 'gas:', 'ld:', 'binutils:', 'gdb:', 'gdbserver:', 'sim:', NEVER using backquotes, using fn_name() format for functions, describing the root cause)"#,
         example_output: "",
         wants_series_context: true,

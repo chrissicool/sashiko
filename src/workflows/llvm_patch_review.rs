@@ -963,6 +963,7 @@ pub static LLVM_VERIFICATION_PROFILE:
     crate::workflows::verification_shards::VerificationShardProfile {
         stage_name: "verification",
         instruction: STAGE_VERIFICATION_INSTRUCTION,
+        instruction_files: &[],
         problem_rule: r#""problem" (a short naming string under 80 characters starting with an LLVM component prefix like 'clang:', 'Sema:', 'CodeGen:', 'CIR:', 'InstCombine:', 'X86:', 'AArch64:', 'IR:', 'Verifier:', 'lld:', 'libc++:', NEVER using backquotes, using fn_name() format for functions, describing the root cause)"#,
         example_output: "",
         wants_series_context: true,
