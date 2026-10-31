@@ -1928,6 +1928,7 @@ fn is_any_stage_exclusive_guide(name: &str) -> bool {
         crate::workflows::e2fsprogs_patch_review::ANALYSIS_STAGES,
         crate::workflows::llvm_patch_review::ANALYSIS_STAGES,
         crate::workflows::binutils_gdb_patch_review::ANALYSIS_STAGES,
+        crate::workflows::openbsd_patch_review::ANALYSIS_STAGES,
     ]
     .into_iter()
     .flat_map(|stages| stages.iter())
@@ -2355,7 +2356,9 @@ pub fn enrich_verification_output_for_stage(
             map.remove("prior_discussion_context");
         }
     }
-    if state.project != "gcc" {
+    // Only projects whose patches carry a Fixes: trailer get their Fixes:
+    // findings rewritten; GCC and OpenBSD mail has none.
+    if state.project != "gcc" && state.project != "openbsd" {
         crate::worker::fixes_check::sanitize_fixes_findings_with_dismissals(
             &state.fixes_analysis,
             state.worktree_path.as_deref(),
@@ -4073,7 +4076,9 @@ pub fn apply_post_verification_stage_output(
     stage_lookup: fn(&str) -> Option<&'static AnalysisStage>,
 ) {
     enrich_post_verification_output(&state.selected_guides, batch, &mut out, stage_lookup);
-    if state.project != "gcc" {
+    // Only projects whose patches carry a Fixes: trailer get their Fixes:
+    // findings rewritten; GCC and OpenBSD mail has none.
+    if state.project != "gcc" && state.project != "openbsd" {
         crate::worker::fixes_check::sanitize_fixes_findings_with_dismissals(
             &state.fixes_analysis,
             state.worktree_path.as_deref(),

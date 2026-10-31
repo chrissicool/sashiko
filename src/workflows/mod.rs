@@ -26,6 +26,7 @@ pub mod linux_scan;
 pub mod llvm_patch_review;
 pub mod notes_agenda;
 pub mod notes_corpus;
+pub mod openbsd_patch_review;
 pub mod prior_attribution;
 pub mod prior_feedback;
 pub mod qemu_patch_review;
@@ -46,6 +47,7 @@ pub fn stage_short_label(project: ProjectId, stage: &str) -> Option<&'static str
         ProjectId::E2fsprogs => e2fsprogs_patch_review::stage_short_label(stage),
         ProjectId::Llvm => llvm_patch_review::stage_short_label(stage),
         ProjectId::BinutilsGdb => binutils_gdb_patch_review::stage_short_label(stage),
+        ProjectId::OpenBsd => openbsd_patch_review::stage_short_label(stage),
     }
 }
 
@@ -82,6 +84,10 @@ pub fn default_stage_count(project: ProjectId) -> usize {
             binutils_gdb_patch_review::ANALYSIS_STAGES.len()
                 + binutils_gdb_patch_review::CONSOLIDATION_STAGES.len()
         }
+        ProjectId::OpenBsd => {
+            openbsd_patch_review::ANALYSIS_STAGES.len()
+                + openbsd_patch_review::CONSOLIDATION_STAGES.len()
+        }
     }
 }
 
@@ -115,6 +121,11 @@ pub fn planned_stages_from(project: ProjectId, stage_names: &[&'static str]) -> 
         ProjectId::Gcc => (
             gcc_patch_review::analysis_stage_by_name,
             gcc_patch_review::CONSOLIDATION_STAGES,
+            true,
+        ),
+        ProjectId::OpenBsd => (
+            openbsd_patch_review::analysis_stage_by_name,
+            openbsd_patch_review::CONSOLIDATION_STAGES,
             true,
         ),
         ProjectId::Qemu => (

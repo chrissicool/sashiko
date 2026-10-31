@@ -978,6 +978,8 @@ fn release_tag_display_label(project: crate::project::ProjectId, tag: &str) -> O
             let rest = rest.strip_suffix("-release")?;
             is_two_part_version(rest).then(|| tag.to_string())
         }
+        // Every tag of the OpenBSD tree is shown as it is.
+        ProjectId::OpenBsd => Some(tag.to_string()),
     }
 }
 
