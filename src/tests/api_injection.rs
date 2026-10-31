@@ -665,7 +665,7 @@ async fn ingest_list_messages(db: &Database, messages: &[&[u8]]) {
     let policy = sashiko::email_policy::EmailPolicyConfig::default();
     let review_settings = Settings::new().unwrap().review;
     for (article, raw) in messages.iter().enumerate() {
-        let (mut metadata, patch) =
+        let (mut metadata, patches) =
             sashiko::patch::parse_email(raw, sashiko::patch::MailReading::FormatPatch).unwrap();
         metadata.received_date = Some(2000);
         let article = ParsedArticle {
@@ -673,7 +673,7 @@ async fn ingest_list_messages(db: &Database, messages: &[&[u8]]) {
             article_id: article.to_string(),
             source: MessageSource::Nntp,
             metadata: Some(metadata),
-            patch,
+            patches,
             baseline: None,
             failed_error: None,
             skip_filters: None,

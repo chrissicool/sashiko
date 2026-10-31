@@ -1268,7 +1268,7 @@ async fn run_daemon(
                             article_id,
                             source,
                             metadata: None,
-                            patch: None,
+                            patches: Vec::new(),
                             baseline: None,
                             failed_error: Some(error),
                             skip_filters: None,
@@ -1332,12 +1332,13 @@ async fn run_daemon(
                         body: message.clone(),
                     };
 
-                    let patch = Some(sashiko::patch::Patch {
+                    let patches = vec![sashiko::patch::Patch {
                         message_id,
                         body: message,
                         diff,
                         part_index: index,
-                    });
+                        subject: None,
+                    }];
 
                     let source = if group.starts_with("git-import") {
                         MessageSource::GitImport
@@ -1351,7 +1352,7 @@ async fn run_daemon(
                             article_id,
                             source,
                             metadata: Some(metadata),
-                            patch,
+                            patches,
                             baseline: base_commit,
                             failed_error: None,
                             skip_filters: None,
@@ -1442,7 +1443,7 @@ async fn run_daemon(
                         .await;
 
                         match parse_result {
-                            Ok(Ok((metadata, patch_opt))) => {
+                            Ok(Ok((metadata, patches))) => {
                                 // Check cutoff
                                 if let Some(cutoff) = cutoff_timestamp
                                     && metadata.date < cutoff
@@ -1461,7 +1462,7 @@ async fn run_daemon(
                                         article_id,
                                         source: MessageSource::Nntp,
                                         metadata: Some(metadata),
-                                        patch: patch_opt,
+                                        patches,
                                         baseline,
                                         failed_error: None,
                                         skip_filters: None,
@@ -1539,7 +1540,12 @@ async fn run_daemon(
             let patch_ids = sashiko::prerequisites::calculate_git_patch_id_batch(
                 buffer
                     .iter()
-                    .map(|article| article.patch.as_ref().map(|patch| patch.diff.as_str()))
+                    // A stable patch ID names one changeset. A mail carrying
+                    // several gets none, rather than one ID standing for all.
+                    .map(|article| match article.patches.as_slice() {
+                        [patch] => Some(patch.diff.as_str()),
+                        _ => None,
+                    })
                     .collect(),
             )
             .await;
@@ -1548,8 +1554,8 @@ async fn run_daemon(
                     Ok(git_patch_id) => git_patch_id,
                     Err(e) => {
                         let message_id = article
-                            .patch
-                            .as_ref()
+                            .patches
+                            .first()
                             .map_or(article.article_id.as_str(), |patch| {
                                 patch.message_id.as_str()
                             });
@@ -4641,7 +4647,7 @@ async fn process_parsed_article(
         article_id,
         source,
         metadata,
-        patch,
+        patches,
         baseline,
         failed_error,
         skip_filters,
@@ -4678,7 +4684,7 @@ async fn process_parsed_article(
         }
     };
 
-    let mut patch_opt = patch;
+    let mut patch_list = patches;
 
     let author_email = sashiko::patch::extract_email(&metadata.author);
 
@@ -4690,20 +4696,23 @@ async fn process_parsed_article(
             );
         }
         metadata.is_patch_or_cover = false;
-        patch_opt = None;
+        patch_list.clear();
     }
 
     if source == MessageSource::Nntp
-        && (metadata.is_patch_or_cover || patch_opt.is_some())
+        && (metadata.is_patch_or_cover || !patch_list.is_empty())
         && let Some(ingest_filter) = policy.ingest_filter_for_nntp_group(&group)
     {
         let subject_prefixes = sashiko::patch::get_subject_prefixes(&metadata.subject);
-        let touched_paths = match patch_opt.as_ref() {
-            Some(p) => sashiko::baseline::extract_files_from_diff(&p.diff),
-            None if metadata.index == 0 => {
-                sashiko::patch::extract_files_from_diffstat(&metadata.body)
-            }
-            None => Vec::new(),
+        let touched_paths: Vec<String> = if !patch_list.is_empty() {
+            patch_list
+                .iter()
+                .flat_map(|p| sashiko::baseline::extract_files_from_diff(&p.diff))
+                .collect()
+        } else if metadata.index == 0 {
+            sashiko::patch::extract_files_from_diffstat(&metadata.body)
+        } else {
+            Vec::new()
         };
         if !ingest_filter.allows_submission(&subject_prefixes, &touched_paths) {
             tracing::debug!(
@@ -4713,7 +4722,7 @@ async fn process_parsed_article(
                 metadata.subject
             );
             metadata.is_patch_or_cover = false;
-            patch_opt = None;
+            patch_list.clear();
         }
     }
 
@@ -4867,7 +4876,7 @@ async fn process_parsed_article(
     // Subsystem Identification and Linking
     let mut subsystems = identify_subsystems(&metadata.to, &metadata.cc, subsystem_mapping);
 
-    if let Some(p) = patch_opt.as_ref() {
+    for p in &patch_list {
         let files = sashiko::baseline::extract_files_from_diff(&p.diff);
         let path_subsystems = identify_subsystems_from_paths(&files, subsystem_mapping);
         subsystems.extend(path_subsystems);
@@ -4880,10 +4889,10 @@ async fn process_parsed_article(
     // the kernel trusts with that code. Only these decide who may later read
     // the series' review transcripts, so they are kept apart all the way down
     // to their own table rather than merged into the labels here.
-    let maintainer_sections: Vec<sashiko::db::AttributedSubsystem> = patch_opt
-        .as_ref()
-        .map(|p| sashiko::maintainers::sections_for_diff(&p.diff))
-        .unwrap_or_default();
+    let maintainer_sections: Vec<sashiko::db::AttributedSubsystem> = patch_list
+        .iter()
+        .flat_map(|p| sashiko::maintainers::sections_for_diff(&p.diff))
+        .collect();
 
     if group.starts_with("git-import") || group == "git-fetch" {
         let (label, email) = if let Some(url) = &mr_url {
@@ -4969,7 +4978,7 @@ async fn process_parsed_article(
     */
 
     if !metadata.is_patch_or_cover
-        && let Some(ref patch) = patch_opt
+        && let [patch] = patch_list.as_slice()
         && metadata.index == 1
         && metadata.total == 1
         && sashiko::patch::is_promotable_reply_patch_subject(&metadata.subject)
@@ -5014,7 +5023,7 @@ async fn process_parsed_article(
 
     // The rich reading takes a diff a reply's sender wrote as a patch of its
     // own, whoever sent it, when it is not the author's next version.
-    if !metadata.is_patch_or_cover && metadata.is_reply_patch && patch_opt.is_some() {
+    if !metadata.is_patch_or_cover && metadata.is_reply_patch && !patch_list.is_empty() {
         metadata.is_patch_or_cover = true;
     }
 
@@ -5271,7 +5280,49 @@ async fn process_parsed_article(
                     sashiko::metrics::inc_patchsets_ingested(1);
                 }
 
-                if let Some(patch) = patch_opt {
+                // A mail carrying several changesets yields one patch per
+                // changeset, under an id no mail ever had. Give each its row in
+                // messages first, because patches.message_id is a foreign key
+                // there and the insert is refused without it.
+                for patch in &patch_list {
+                    if patch.message_id == metadata.message_id {
+                        continue;
+                    }
+                    if let Err(e) = worker_db
+                        .create_part_message(
+                            &patch.message_id,
+                            patch.subject.as_deref(),
+                            &patch.body,
+                            &sashiko::db::PartMessageParent {
+                                thread_id,
+                                message_id: &metadata.message_id,
+                                author: &metadata.author,
+                                date: metadata.date,
+                                to: &metadata.to,
+                                cc: &metadata.cc,
+                                mailing_list: Some(&group),
+                            },
+                        )
+                        .await
+                    {
+                        // Without its message row the part's patch insert is
+                        // refused too, so fail the patchset here, where the
+                        // error still names the cause.
+                        let err_msg = format!(
+                            "Failed to record part {} of {}: {}",
+                            patch.part_index, metadata.message_id, e
+                        );
+                        error!("{}", err_msg);
+                        let target_id = cover_letter_id.as_deref().unwrap_or(&root_msg_id);
+                        fail_fetching_patchset_logged(worker_db, target_id, &err_msg).await;
+                        if target_id != root_msg_id {
+                            fail_fetching_patchset_logged(worker_db, &root_msg_id, &err_msg).await;
+                        }
+                        return ProcessStatus::Error;
+                    }
+                }
+
+                for patch in patch_list {
                     match worker_db
                         .create_patch_with_git_patch_id(
                             patchset_id,
@@ -5532,7 +5583,7 @@ impl RawMboxSubmission {
         let mut articles = Vec::with_capacity(count);
         for msg_raw in messages {
             match sashiko::patch::parse_email(&msg_raw, self.reading) {
-                Ok((mut metadata, patch)) => {
+                Ok((mut metadata, patches)) => {
                     if self.submitted_at.is_some() {
                         metadata.received_date = self.submitted_at;
                     }
@@ -5542,7 +5593,7 @@ impl RawMboxSubmission {
                         article_id: self.submission_id.clone(),
                         source: self.source,
                         metadata: Some(metadata),
-                        patch,
+                        patches,
                         baseline: self.baseline.clone(),
                         failed_error: None,
                         skip_filters: self.skip_subjects.clone(),
@@ -7378,7 +7429,7 @@ mod tests {
         let review_settings = Settings::new().unwrap().review;
 
         for raw in messages {
-            let (mut metadata, patch) =
+            let (mut metadata, patches) =
                 sashiko::patch::parse_email(raw, sashiko::patch::MailReading::FormatPatch).unwrap();
             metadata.received_date = Some(received_date);
             let article = ParsedArticle {
@@ -7386,7 +7437,7 @@ mod tests {
                 article_id: submission_id.to_string(),
                 source,
                 metadata: Some(metadata),
-                patch,
+                patches,
                 baseline: None,
                 failed_error: None,
                 skip_filters: None,
@@ -7524,12 +7575,13 @@ mod tests {
                 version: None,
                 body: "diff 1".to_string(),
             }),
-            patch: Some(sashiko::patch::Patch {
+            patches: vec![sashiko::patch::Patch {
                 message_id: "part1@example.com".to_string(),
+                subject: None,
                 body: "diff 1".to_string(),
                 diff: "diff 1".to_string(),
                 part_index: 1,
-            }),
+            }],
             baseline: None,
             failed_error: None,
             skip_filters: None,
@@ -7561,12 +7613,13 @@ mod tests {
                 version: None,
                 body: "diff 2".to_string(),
             }),
-            patch: Some(sashiko::patch::Patch {
+            patches: vec![sashiko::patch::Patch {
                 message_id: "part2@example.com".to_string(),
+                subject: None,
                 body: "diff 2".to_string(),
                 diff: "diff 2".to_string(),
                 part_index: 2,
-            }),
+            }],
             baseline: None,
             failed_error: None,
             skip_filters: None,
@@ -7922,7 +7975,7 @@ mod tests {
                 body: cover_body.to_string(),
                 is_reply_patch: false,
             }),
-            patch: None,
+            patches: Vec::new(),
             baseline: None,
             failed_error: None,
             skip_filters: None,
@@ -7953,12 +8006,13 @@ mod tests {
                 body: "commit msg".to_string(),
                 is_reply_patch: false,
             }),
-            patch: Some(sashiko::patch::Patch {
+            patches: vec![sashiko::patch::Patch {
                 message_id: "kern-p1@example.com".to_string(),
                 body: "commit msg".to_string(),
                 diff: kernel_diff.to_string(),
                 part_index: 1,
-            }),
+                subject: None,
+            }],
             baseline: None,
             failed_error: None,
             skip_filters: None,
@@ -7989,12 +8043,13 @@ mod tests {
                 body: "commit msg".to_string(),
                 is_reply_patch: false,
             }),
-            patch: Some(sashiko::patch::Patch {
+            patches: vec![sashiko::patch::Patch {
                 message_id: "e2fs-p1@example.com".to_string(),
                 body: "commit msg".to_string(),
                 diff: e2fs_diff.to_string(),
                 part_index: 1,
-            }),
+                subject: None,
+            }],
             baseline: None,
             failed_error: None,
             skip_filters: None,
