@@ -144,7 +144,9 @@ impl CompiledPattern {
     }
 }
 
-fn glob_to_regex(glob: &str) -> String {
+/// Translates a glob into an anchored regex: `*` matches within one path
+/// component, `**` across them, and `?` one character.
+pub(crate) fn glob_to_regex(glob: &str) -> String {
     let mut re = String::from("^");
     let mut chars = glob.chars().peekable();
     while let Some(c) = chars.next() {
