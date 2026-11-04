@@ -50,7 +50,7 @@ impl LoggingProvider {
 impl AiProvider for LoggingProvider {
     async fn generate_content(&self, request: AiRequest) -> Result<AiResponse> {
         let turn = self.turn.fetch_add(1, Ordering::SeqCst) + 1;
-        // The worker tags requests with their patch context (e.g. "[ps:0 p:1] ").
+        // The worker tags requests with their patch context (e.g. "[patch 0/1] ").
         let tag = request.context_tag.clone().unwrap_or_default();
 
         // Log the outgoing request (its most recent message).
