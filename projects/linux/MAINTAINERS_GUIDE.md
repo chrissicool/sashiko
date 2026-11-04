@@ -86,7 +86,7 @@ The front matter supports three keys (no unknown keys are permitted):
     *   Directory prefix ending in `/` (e.g., `"drivers/net/"`, `"fs/nfsd/"`) matches any file under that directory tree.
     *   Exact file path or glob (e.g., `"*.rs"`, `"include/linux/bpf*.h"`, `"drivers/pci/quirks.c"`).
     *   `"*"` matches every patch (reserved for [`general.md`](prompts/maintainers/general.md); subsystem notes must scope `paths` to their own files).
-*   **`symbols`** *(optional if `paths` is non-empty)*: C/Rust identifiers or `<prefix>*` wildcards (e.g., `"ethtool_ops"`, `"netdev_*"`, `"bpf_*"`) matched against identifiers on added/removed diff lines and `@@` hunk headers. Avoid short or ubiquitous C tokens (such as `"dev*"`, `"err"`, or `"lock*"`) that would match unrelated patches across the kernel.
+*   **`symbols`** *(optional if `paths` is non-empty)*: C/Rust identifiers or globs, where `*` matches any run of characters at either end or in between (e.g., `"ethtool_ops"`, `"netdev_*"`, `"*_ops"`, `"*skb*"`), matched whole against identifiers on added/removed diff lines and `@@` hunk headers. Avoid short or ubiquitous C tokens (such as `"dev*"`, `"err"`, or `"lock*"`) that would match unrelated patches across the kernel.
 
 At least one of `paths` or `symbols` must be non-empty, and the markdown body after the closing `+++` must not be empty.
 

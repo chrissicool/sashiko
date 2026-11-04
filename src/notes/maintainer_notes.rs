@@ -108,13 +108,15 @@ impl MaintainerNote {
             }
         });
         path_match
-            || self
-                .symbols
-                .iter()
-                .any(|symbol| match symbol.strip_suffix('*') {
-                    Some(prefix) => identifiers.iter().any(|id| id.starts_with(prefix)),
-                    None => identifiers.contains(symbol),
-                })
+            || self.symbols.iter().any(|symbol| {
+                if !symbol.contains(['*', '?']) {
+                    return identifiers.contains(symbol);
+                }
+                // Identifiers hold no '/', so a path glob's '*' matches any
+                // run of characters in them, at either end or in between.
+                regex::Regex::new(&crate::maintainers::glob_to_regex(symbol))
+                    .is_ok_and(|re| identifiers.iter().any(|id| re.is_match(id)))
+            })
     }
 }
 
@@ -239,6 +241,30 @@ mod tests {
         assert!(note.applies(&[], &ids));
         assert!(note.applies(&[], &HashSet::from(["ethtool_ops".to_string()])));
         assert!(!note.applies(&[], &HashSet::from(["ethtool_ops_x".to_string()])));
+
+        let globs = MaintainerNote::parse(
+            "audio",
+            "+++\ntitle = \"Audio\"\nsymbols = [\"*_trigger_output\", \"*mbuf*\", \"m*map\"]\n+++\n- b\n",
+        )
+        .unwrap();
+        for id in [
+            "azalia_trigger_output",
+            "mbuf",
+            "m_mbuftail",
+            "mmap",
+            "munmap",
+        ] {
+            assert!(
+                globs.applies(&[], &HashSet::from([id.to_string()])),
+                "{id} should match"
+            );
+        }
+        for id in ["trigger_output_x", "mbu", "mmapx", "sys_mmap"] {
+            assert!(
+                !globs.applies(&[], &HashSet::from([id.to_string()])),
+                "{id} should not match"
+            );
+        }
 
         let general = MaintainerNote::parse(
             "general",
