@@ -378,7 +378,13 @@ impl AiProvider for BackoffProvider {
                         })
                     })
                     .flatten();
-                self.inner.generate_content(request.clone()).await
+                // A dispatch gate below sends the request and reports it.
+                let ticket = (!self.inner.handles_dispatch_gate()).then(|| self.quota.begin_send());
+                let result = self.inner.generate_content(request.clone()).await;
+                if let Some(ticket) = ticket {
+                    ticket.finish(&result);
+                }
+                result
             };
 
             match response_res {

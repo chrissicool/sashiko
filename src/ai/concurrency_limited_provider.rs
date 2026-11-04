@@ -131,7 +131,12 @@ impl AiProvider for ConcurrencyLimitedProvider {
             b.on_request_start();
             crate::ai::backoff_provider::RequestActiveGuard(b.as_ref())
         });
-        self.inner.generate_content(request).await
+        let ticket = self.quota.as_ref().map(|q| q.begin_send());
+        let result = self.inner.generate_content(request).await;
+        if let Some(ticket) = ticket {
+            ticket.finish(&result);
+        }
+        result
     }
 
     fn handles_active_budget(&self) -> bool {
