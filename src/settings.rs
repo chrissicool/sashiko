@@ -804,7 +804,9 @@ pub struct AiSettings {
     #[serde(default = "default_response_cache_ttl_days")]
     pub response_cache_ttl_days: u64,
     /// Maximum outgoing AI review requests per second across the review pipeline (e.g. `1.0`, or
-    /// `0.2` for one request every 5 seconds). Unset or `0` disables RPS pacing.
+    /// `0.2` for one request every 5 seconds). `0` disables RPS pacing. Unset paces adaptively:
+    /// unpaced until the provider returns a 429, then at a rate learned from its 429s (see
+    /// `designs/DESIGN_ADAPTIVE_RPS.md`).
     #[serde(default)]
     pub max_rps: Option<f64>,
     /// Maximum tokens per minute (trailing 60-second sliding-window limit on completed uncached
