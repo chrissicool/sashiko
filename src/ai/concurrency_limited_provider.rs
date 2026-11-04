@@ -139,9 +139,13 @@ impl AiProvider for ConcurrencyLimitedProvider {
         }
         crate::metrics::inc_ai_inflight_requests();
         let _inflight_guard = AiInflightGuard;
+        let ticket = self.quota.as_ref().map(|q| q.begin_send());
         let call_started = std::time::Instant::now();
         let res = self.inner.generate_content(request).await;
         crate::metrics::observe_ai_request_duration(call_started.elapsed());
+        if let Some(ticket) = ticket {
+            ticket.finish(&res);
+        }
         if let Err(ref err) = res {
             crate::ai::backoff_provider::record_ai_error_metric(err);
         }

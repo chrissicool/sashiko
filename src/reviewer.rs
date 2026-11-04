@@ -204,10 +204,7 @@ impl Reviewer {
             .expect("Failed to create AI provider");
 
         let llm_concurrency = crate::ai::concurrency_limited_provider::llm_permits(concurrency);
-        let quota_manager = Arc::new(QuotaManager::with_limits(
-            settings.ai.max_rps,
-            settings.ai.max_tpm,
-        ));
+        let quota_manager = Arc::new(QuotaManager::from_settings(&settings.ai));
 
         Self {
             db,

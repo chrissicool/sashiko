@@ -1566,10 +1566,7 @@ async fn run_worker_in_worktree(
         crate::ai::concurrency_limited_provider::llm_permits(concurrency),
     ));
     // Shared so a rate-limit response from one request backs the whole run off.
-    let quota = Arc::new(crate::ai::quota::QuotaManager::with_limits(
-        settings.ai.max_rps,
-        settings.ai.max_tpm,
-    ));
+    let quota = Arc::new(crate::ai::quota::QuotaManager::from_settings(&settings.ai));
     // Execute patch reviews concurrently with a limit
     let review_futures: Vec<_> = patches_to_review
         .iter()

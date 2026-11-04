@@ -23,7 +23,7 @@ The existing `QuotaManager` in `src/ai/proxy.rs` (or potentially moved to a bett
 ### 2. Error Categorization & Backoff Strategy
 Errors from providers will be categorized into:
 *   **Fatal Errors (400, 401, 403 - except Gemini cache expiration, 404):** These should fail immediately. No retries.
-*   **Rate Limit / Quota (429):** Providers often include a `Retry-After` header. If present, the global delay is set to this value. If not, a default (e.g., 60s) is used.
+*   **Rate Limit / Quota (429):** Providers often include a `Retry-After` header. If present, the global delay is set to this value. If not, a default (e.g., 60s) is used. With `[ai] max_rps` unset, a 429 also cuts the pacing rate; see `DESIGN_ADAPTIVE_RPS.md`.
 *   **Overloaded / Transient (500, 502, 503, 504, 529):** These will trigger a global exponential backoff.
     *   The backoff will start small (e.g., 5s) and increase (e.g., multiply by 1.5x or 2x) on consecutive failures, up to a maximum cap (e.g., 5 minutes).
     *   A successful request will reset the consecutive failure counter.
