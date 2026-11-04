@@ -1884,7 +1884,9 @@ pub async fn run_worker_from_stdin(options: WorkerOptions, settings: &Settings) 
         return Err(anyhow!("No input provided on stdin"));
     }
     let input: ReviewInput = serde_json::from_str(&buffer)?;
-    run_worker(input, options, settings, Some(&progress_to_stderr)).await
+    let patchset_id = input.id;
+    let progress = move |event| progress_to_stderr(patchset_id, event);
+    run_worker(input, options, settings, Some(&progress)).await
 }
 
 /// The line prefix `progress_to_stderr` writes and `sashiko-cli local` keys
@@ -1895,15 +1897,17 @@ pub const PROGRESS_LINE_PREFIX: &str = "progress: ";
 /// the worker subprocess. Its parent owns the terminal and decides what to
 /// show; without these lines the whole AI phase is silent from outside, and a
 /// slow review is indistinguishable from a hung one.
-pub fn progress_to_stderr(event: ProgressEvent) {
-    if let Some(line) = progress_line(event) {
+pub fn progress_to_stderr(patchset_id: i64, event: ProgressEvent) {
+    if let Some(line) = progress_line(patchset_id, event) {
         eprintln!("{PROGRESS_LINE_PREFIX}{line}");
     }
 }
 
 /// The text after the prefix for an AI-phase event; `None` for the events
-/// the worker's log lines already cover.
-pub fn progress_line(event: ProgressEvent) -> Option<String> {
+/// the worker's log lines already cover. A line about one patch names it by
+/// patchset and patch, as the daemon's own log lines do.
+pub fn progress_line(patchset_id: i64, event: ProgressEvent) -> Option<String> {
+    let patch = |index: i64| crate::utils::patch_ref(patchset_id, Some(index));
     let line = match event {
         ProgressEvent::AiReviewStarted { patches } => format!(
             "reviewing {} patch{}",
@@ -1911,34 +1915,48 @@ pub fn progress_line(event: ProgressEvent) -> Option<String> {
             if patches == 1 { "" } else { "es" }
         ),
         ProgressEvent::AiReviewPreScreenStarted { patch_index } => {
-            format!("patch {patch_index}: pre-screen")
+            format!("patch {}: pre-screen", patch(patch_index))
         }
         ProgressEvent::AiReviewPlanningStarted { patch_index } => {
-            format!("patch {patch_index}: planning")
+            format!("patch {}: planning", patch(patch_index))
         }
         ProgressEvent::AiReviewPlanReady {
             patch_index,
             planned_stages,
-        } => format!("patch {patch_index}: stages {}", planned_stages.join(", ")),
+        } => format!(
+            "patch {}: stages {}",
+            patch(patch_index),
+            planned_stages.join(", ")
+        ),
         ProgressEvent::AiReviewStageStarted { patch_index, stage } => {
-            format!("patch {patch_index}: {stage} started")
+            format!("patch {}: {stage} started", patch(patch_index))
         }
         ProgressEvent::AiReviewStageTurn {
             patch_index,
             stage,
             turn,
             max_turns,
-        } => format!("patch {patch_index}: {stage} turn {turn}/{max_turns}"),
+        } => format!(
+            "patch {}: {stage} turn {turn}/{max_turns}",
+            patch(patch_index)
+        ),
         ProgressEvent::AiReviewStageFinished { patch_index, stage } => {
-            format!("patch {patch_index}: {stage} finished")
+            format!("patch {}: {stage} finished", patch(patch_index))
         }
         ProgressEvent::AiReviewAttempt {
             patch_index,
             attempt,
             max_attempts,
-        } if attempt > 1 => format!("patch {patch_index}: retry {attempt}/{max_attempts}"),
-        ProgressEvent::AiReviewFinished { patch_index } => format!("patch {patch_index}: done"),
-        ProgressEvent::AiReviewFailed { patch_index } => format!("patch {patch_index}: incomplete"),
+        } if attempt > 1 => format!(
+            "patch {}: retry {attempt}/{max_attempts}",
+            patch(patch_index)
+        ),
+        ProgressEvent::AiReviewFinished { patch_index } => {
+            format!("patch {}: done", patch(patch_index))
+        }
+        ProgressEvent::AiReviewFailed { patch_index } => {
+            format!("patch {}: incomplete", patch(patch_index))
+        }
         ProgressEvent::DesignReviewStageStarted { stage } => format!("design: {stage} started"),
         ProgressEvent::DesignReviewStageTurn {
             stage,
@@ -3009,14 +3027,17 @@ mod tests {
     fn test_worker_progress_lines_are_what_the_cli_keys_on() {
         // sashiko-cli local strips PROGRESS_LINE_PREFIX and treats a line
         // containing " turn " as a tick to overwrite rather than print.
-        let turn = progress_line(ProgressEvent::AiReviewStageTurn {
-            patch_index: 2,
-            stage: "security".to_string(),
-            turn: 3,
-            max_turns: 20,
-        })
+        let turn = progress_line(
+            12,
+            ProgressEvent::AiReviewStageTurn {
+                patch_index: 2,
+                stage: "security".to_string(),
+                turn: 3,
+                max_turns: 20,
+            },
+        )
         .unwrap();
-        assert_eq!(turn, "patch 2: security turn 3/20");
+        assert_eq!(turn, "patch 12/2: security turn 3/20");
         assert!(turn.contains(" turn "));
 
         for (event, expected) in [
@@ -3025,14 +3046,14 @@ mod tests {
                     patch_index: 1,
                     stage: "locking".to_string(),
                 },
-                "patch 1: locking started",
+                "patch 12/1: locking started",
             ),
             (
                 ProgressEvent::AiReviewStageFinished {
                     patch_index: 1,
                     stage: "locking".to_string(),
                 },
-                "patch 1: locking finished",
+                "patch 12/1: locking finished",
             ),
             (
                 ProgressEvent::AiReviewAttempt {
@@ -3040,14 +3061,14 @@ mod tests {
                     attempt: 2,
                     max_attempts: 3,
                 },
-                "patch 1: retry 2/3",
+                "patch 12/1: retry 2/3",
             ),
             (
                 ProgressEvent::AiReviewFailed { patch_index: 1 },
-                "patch 1: incomplete",
+                "patch 12/1: incomplete",
             ),
         ] {
-            let line = progress_line(event).unwrap();
+            let line = progress_line(12, event).unwrap();
             assert_eq!(line, expected);
             assert!(!line.contains(" turn "), "a non-tick line reads as a tick");
         }
@@ -3055,14 +3076,17 @@ mod tests {
         // A first attempt and the pre-AI events are covered by the worker's
         // log lines and print nothing here.
         assert!(
-            progress_line(ProgressEvent::AiReviewAttempt {
-                patch_index: 1,
-                attempt: 1,
-                max_attempts: 3,
-            })
+            progress_line(
+                12,
+                ProgressEvent::AiReviewAttempt {
+                    patch_index: 1,
+                    attempt: 1,
+                    max_attempts: 3,
+                }
+            )
             .is_none()
         );
-        assert!(progress_line(ProgressEvent::PatchApplied { index: 1 }).is_none());
+        assert!(progress_line(12, ProgressEvent::PatchApplied { index: 1 }).is_none());
         assert!(PROGRESS_LINE_PREFIX.ends_with(' '));
     }
 

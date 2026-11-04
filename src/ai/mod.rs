@@ -354,7 +354,7 @@ pub struct AiRequest {
     /// Optional expected response format.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub response_format: Option<AiResponseFormat>,
-    /// Optional context tag for logging (e.g., [ps:123 p:1 s:4])
+    /// Optional context tag for logging (e.g., [patch 123/1])
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_tag: Option<String>,
     /// Optional per-request reasoning / thinking effort override.
