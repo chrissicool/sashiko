@@ -317,7 +317,10 @@ impl Worker {
             .as_i64()
             .map(|id| id.to_string())
             .unwrap_or_else(|| "multi".to_string());
-        self.context_tag = Some(format!("[ps:{} p:{}] ", ps_id, p_id));
+        self.context_tag = Some(format!(
+            "[patch {}] ",
+            crate::utils::patch_ref(&ps_id, patchset["patch_index"].as_i64())
+        ));
 
         let baseline_sha = self
             .baseline_sha

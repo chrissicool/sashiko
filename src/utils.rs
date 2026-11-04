@@ -49,6 +49,15 @@ pub fn utf8_prefix(input: &str, max_bytes: usize) -> &str {
     &input[..end]
 }
 
+/// Names a patch in log and progress lines as `<patchset>/<patch>`, such as
+/// `12/3`. A review of a whole series has no single patch and reads `12/*`.
+pub fn patch_ref(patchset: impl std::fmt::Display, patch: Option<i64>) -> String {
+    match patch {
+        Some(patch) => format!("{patchset}/{patch}"),
+        None => format!("{patchset}/*"),
+    }
+}
+
 /// Redacts sensitive information from a string.
 ///
 /// Specifically targets:
@@ -122,6 +131,13 @@ pub fn clean_json_string(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_patch_ref_names_patchset_and_patch() {
+        assert_eq!(patch_ref(12, Some(3)), "12/3");
+        assert_eq!(patch_ref("unknown", Some(1)), "unknown/1");
+        assert_eq!(patch_ref(12, None), "12/*");
+    }
 
     #[test]
     fn test_utf8_prefix_preserves_character_boundaries() {
