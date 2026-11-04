@@ -2299,10 +2299,7 @@ async fn build_scan_provider(
     // do not trigger prefill-queue preemption storms on shared model backends.
     let llm_concurrency = concurrency.saturating_mul(2).clamp(3, 6);
     let llm_semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(llm_concurrency));
-    let quota = std::sync::Arc::new(crate::ai::quota::QuotaManager::with_limits(
-        settings.ai.max_rps,
-        settings.ai.max_tpm,
-    ));
+    let quota = std::sync::Arc::new(crate::ai::quota::QuotaManager::from_settings(&settings.ai));
     Ok(crate::local_review::decorate_provider(
         raw_provider,
         &settings.ai,

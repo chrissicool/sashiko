@@ -38,7 +38,10 @@ pub async fn handle_generate(
         let _slept = state.quota_manager.wait_for_access().await;
 
         // 2. Try request
-        match state.client.generate_content_single(&request).await {
+        let ticket = state.quota_manager.begin_send();
+        let result = state.client.generate_content_single(&request).await;
+        ticket.finish(&result);
+        match result {
             Ok(response) => {
                 state.quota_manager.report_success().await;
                 return (StatusCode::OK, Json(response)).into_response();
