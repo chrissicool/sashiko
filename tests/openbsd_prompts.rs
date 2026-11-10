@@ -5,6 +5,7 @@
 //! stage instructions -- come out of the OpenBSD directory rather than from
 //! anywhere else.
 
+use sashiko::notes::maintainer_notes::{diff_identifiers_all, load_maintainer_notes};
 use sashiko::workflow::PromptTemplate;
 use sashiko::workflows::openbsd_patch_review::{
     ANALYSIS_STAGES, CONSOLIDATION_STAGES, DEDUPLICATION,
@@ -93,4 +94,56 @@ async fn openbsd_stage_prompts_load() {
             "OpenBSD stage {stage} rendered Linux text: {rendered}"
         );
     }
+}
+
+/// The maintainer notes a patch gets, by name.
+fn notes_for(files: &[&str], diff: &str) -> Vec<String> {
+    let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+    let identifiers = diff_identifiers_all(diff);
+    load_maintainer_notes(&openbsd_dir())
+        .into_iter()
+        .filter(|note| note.applies(&files, &identifiers))
+        .map(|note| note.name)
+        .collect()
+}
+
+/// Every note loads. A note that fails to parse is skipped with only a
+/// warning, so the review would quietly run without it.
+#[test]
+fn openbsd_maintainer_notes_all_load() {
+    let dir = openbsd_dir().join("maintainers");
+    let shipped = std::fs::read_dir(&dir)
+        .expect("maintainers directory")
+        .filter(|e| {
+            e.as_ref()
+                .is_ok_and(|e| e.file_name().to_string_lossy().ends_with(".md"))
+        })
+        .count();
+    assert!(shipped > 0, "no OpenBSD maintainer notes at all");
+    assert_eq!(load_maintainer_notes(&openbsd_dir()).len(), shipped);
+}
+
+/// Notes are chosen by the files and identifiers a patch touches, and every
+/// note that matches is loaded, not only the most specific one.
+#[test]
+fn openbsd_maintainer_notes_select_by_path_and_symbol() {
+    let uvm = notes_for(&["sys/uvm/uvm_fault.c"], "");
+    assert!(uvm.contains(&"uvm".to_string()), "{uvm:?}");
+
+    let driver = notes_for(
+        &["sys/dev/pci/if_em.c"],
+        "@@ -1 +1 @@\n-\tm_freem(m);\n+\tm_freem(m0);\n",
+    );
+    for name in ["drivers", "pci", "networking"] {
+        assert!(driver.contains(&name.to_string()), "{name}: {driver:?}");
+    }
+
+    let audio = notes_for(&[], "+\t.trigger_output = azalia_trigger_output,\n");
+    assert!(audio.contains(&"audio".to_string()), "{audio:?}");
+
+    let syscall = notes_for(&["sys/kern/syscalls.master"], "");
+    assert!(syscall.contains(&"syscall".to_string()), "{syscall:?}");
+
+    let unrelated = notes_for(&["usr.bin/ssh/ssh.c"], "+\tint x;\n");
+    assert_eq!(unrelated, Vec::<String>::new());
 }
