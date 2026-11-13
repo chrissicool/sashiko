@@ -776,8 +776,6 @@
             return !(config && config.read_only) && !!getAuthToken();
         }
 
-        const MAX_UNAUTHENTICATED_LIST_PAGE = 20;
-
         function isAuthenticatedUser() {
             return Boolean((config && config.user && config.user.is_authenticated) || getAuthToken());
         }
@@ -2050,9 +2048,6 @@
             const currentReqId = ++listFetchRequestId;
             const requestedMode = state.listMode;
             state.selectedIndex = -1;
-            if (state.listMode !== 'bugs' && !isAuthenticatedUser() && state.currentPage > MAX_UNAUTHENTICATED_LIST_PAGE) {
-                state.currentPage = MAX_UNAUTHENTICATED_LIST_PAGE;
-            }
 
             const endpoint = state.listMode === 'patchsets' ? '/api/patchsets' : (state.listMode === 'bugs' ? '/api/bugs' : '/api/messages');
             let url = `${endpoint}?page=${state.currentPage}&per_page=${state.perPage}`;
@@ -2115,10 +2110,7 @@
 
                 const items = data.items || [];
                 const total = data.total || 0;
-                const rawTotalPages = Math.ceil(total / state.perPage) || 1;
-                state.totalPages = (state.listMode !== 'bugs' && !isAuthenticatedUser())
-                    ? Math.min(rawTotalPages, MAX_UNAUTHENTICATED_LIST_PAGE)
-                    : rawTotalPages;
+                state.totalPages = Math.ceil(total / state.perPage) || 1;
                 state.lastTotal = total;
                 if (tbody) tbody.innerHTML = '';
 

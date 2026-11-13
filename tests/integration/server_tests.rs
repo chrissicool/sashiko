@@ -143,21 +143,15 @@ async fn test_empty_db_smoke_endpoints() {
         assert_eq!(body["total"], 0);
         assert!(body["items"].as_array().unwrap().is_empty());
 
-        let page20 = client
-            .get(format!("{}/api/{endpoint}?page=20", server.base_url))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(page20.status(), 200);
-
-        let page21 = client
-            .get(format!("{}/api/{endpoint}?page=21", server.base_url))
+        // Anyone may page through the whole list.
+        let deep = client
+            .get(format!("{}/api/{endpoint}?page=1000", server.base_url))
             .send()
             .await
             .unwrap();
         assert_eq!(
-            page21.status(),
-            403,
+            deep.status(),
+            200,
             "{endpoint}: unauthenticated deep pagination"
         );
     }
