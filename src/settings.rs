@@ -1267,9 +1267,9 @@ pub struct ReviewSettings {
     #[serde(default = "default_max_total_output_tokens")]
     pub max_total_output_tokens: usize,
     /// Reasoning effort mode (`"low"`, `"mid"` or its alias `"medium"`,
-    /// `"high"`, or `"dynamic"`) for Gemini models. Defaults to `"mid"` on
-    /// Gemini 4+ models when unset, and is always honored on Gemini when
-    /// explicitly set.
+    /// `"high"`, or `"dynamic"`) for the review stages. Defaults to `"mid"` on
+    /// Gemini 4+ models when unset. When explicitly set, it is honored on every
+    /// provider that sends a stage's level in place of its own effort setting.
     #[serde(default)]
     pub effort: Option<EffortMode>,
     /// Default queue dispatch priority for patchsets without matching priority rules.
@@ -1603,7 +1603,8 @@ impl Settings {
     /// Resolves the effective reasoning effort mode for this configuration.
     ///
     /// When `[review] effort` (or `--effort`) is explicitly configured, honors
-    /// it for any Gemini provider/model. When unset, returns `None` unless the
+    /// it for every provider that sends a stage's level (see
+    /// [`crate::ai::provider_accepts_per_stage_effort`]). When unset, returns `None` unless the
     /// configured provider and model default to per-stage effort (Gemini 4+ and
     /// non-legacy aliases on `provider = "gemini"`), falling back to
     /// [`EffortMode::Low`] if the provider's global thinking level is set to
@@ -2868,12 +2869,32 @@ mod tests {
         settings.review.effort = Some(EffortMode::Low);
         assert_eq!(settings.effective_effort(), Some(EffortMode::Low));
 
-        // Explicit effort is honored even on Gemini 3 models, but ignored on non-Gemini providers
-        // (including non-Gemini daemon workers routed over the stdio-gemini IPC transport).
+        // Explicit effort is honored even on Gemini 3 models, and on every provider that
+        // sends a stage's level, but ignored on the others (including non-Gemini daemon
+        // workers routed over the stdio-gemini IPC transport).
         settings.ai.model = "gemini-3.1-pro-preview".to_string();
         assert_eq!(settings.effective_effort(), Some(EffortMode::Low));
-        settings.ai.provider = "claude".to_string();
+        for provider in [
+            "openai",
+            "openai-compatible",
+            "claude",
+            "claude-cli",
+            "codex-cli",
+            "kiro-cli",
+        ] {
+            settings.ai.provider = provider.to_string();
+            settings.ai.model = "some-model".to_string();
+            assert_eq!(
+                settings.effective_effort(),
+                Some(EffortMode::Low),
+                "{provider} sends a stage's level"
+            );
+        }
+        settings.ai.provider = "vertex".to_string();
         settings.ai.model = "claude-sonnet-4-6".to_string();
+        assert_eq!(settings.effective_effort(), Some(EffortMode::Low));
+        settings.ai.provider = "ollama".to_string();
+        settings.ai.model = "qwen3".to_string();
         assert_eq!(settings.effective_effort(), None);
         settings.ai.provider = "stdio-gemini".to_string();
         settings.ai.model = "gpt-5.4".to_string();
@@ -2902,7 +2923,7 @@ mod tests {
         openai_worker.ai.provider = "openai".to_string();
         openai_worker.ai.model = "gpt-5.4".to_string();
         openai_worker.review.effort = Some(EffortMode::Dynamic);
-        assert_eq!(openai_worker.effective_effort(), None);
+        assert_eq!(openai_worker.effective_effort(), Some(EffortMode::Dynamic));
         openai_worker.apply_overrides(Overrides {
             ai_provider: Some("stdio-gemini".to_string()),
             effort: None,
