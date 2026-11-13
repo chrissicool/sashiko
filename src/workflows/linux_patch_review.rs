@@ -3263,6 +3263,42 @@ pub fn build_combined_analysis_stage_with_commit_log(
     temperature: f32,
     reasoning_effort: Option<crate::ai::ReasoningEffort>,
 ) -> Box<dyn ExecutableStage<LinuxPatchReviewState>> {
+    build_combined_analysis_stage_with_includes(
+        defs,
+        Vec::new(),
+        system_prompt_fn,
+        schema_example,
+        include_linux_threat_model,
+        commit_log_in_user_prompt,
+        validator,
+        feedback_formatter,
+        max_turns,
+        temperature,
+        reasoning_effort,
+    )
+}
+
+/// [`build_combined_analysis_stage_with_commit_log`] for a workflow whose
+/// stage instructions pull in files with `@include(...)`.
+///
+/// The combined prompt carries each stage's instruction verbatim, so a
+/// directive in it resolves only if the file it names is registered with the
+/// template. `instruction_includes` lists those files; without them the
+/// directives would reach the model as literal text.
+#[allow(clippy::too_many_arguments)]
+pub fn build_combined_analysis_stage_with_includes(
+    defs: Vec<&'static AnalysisStage>,
+    instruction_includes: Vec<String>,
+    system_prompt_fn: fn(bool) -> PromptTemplate<LinuxPatchReviewState>,
+    schema_example: &str,
+    include_linux_threat_model: bool,
+    commit_log_in_user_prompt: bool,
+    validator: fn(&StageConcernsOutput, &LinuxPatchReviewState) -> Result<(), String>,
+    feedback_formatter: fn(&str) -> String,
+    max_turns: usize,
+    temperature: f32,
+    reasoning_effort: Option<crate::ai::ReasoningEffort>,
+) -> Box<dyn ExecutableStage<LinuxPatchReviewState>> {
     let uses_commit_log = defs.iter().any(|d| d.uses_commit_log);
     let wants_series_context = defs.iter().any(|d| d.wants_series_context);
     let has_security = include_linux_threat_model && defs.iter().any(|d| d.name == "security");
@@ -3308,6 +3344,9 @@ pub fn build_combined_analysis_stage_with_commit_log(
         schema_example,
         series_context_placeholder(wants_series_context)
     ));
+    for include in instruction_includes {
+        user_template = user_template.include_file(include);
+    }
     for &guide in &unique_guides {
         user_template = user_template.include_file(guide);
     }
