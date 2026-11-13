@@ -1618,8 +1618,6 @@ async fn list_mailing_lists(
     Ok(Json(result))
 }
 
-const MAX_UNAUTHENTICATED_LIST_PAGE: usize = 20;
-
 fn is_authenticated_reader(
     state: &Arc<AppState>,
     headers: &axum::http::HeaderMap,
@@ -1639,11 +1637,6 @@ async fn list_patchsets(
     Query(pagination): Query<Pagination>,
 ) -> Result<Json<PatchsetsResponse>, StatusCode> {
     let page = pagination.page.unwrap_or(1).max(1);
-    if page > MAX_UNAUTHENTICATED_LIST_PAGE
-        && !is_authenticated_reader(&state, &headers, auth.0.as_ref())
-    {
-        return Err(StatusCode::FORBIDDEN);
-    }
     let per_page = pagination.per_page.unwrap_or(50).clamp(1, 100);
     let offset = (page - 1) * per_page;
 
@@ -1705,17 +1698,10 @@ async fn list_patchsets(
 }
 
 async fn list_messages(
-    auth: crate::auth::OptionalAuthUser,
-    headers: axum::http::HeaderMap,
     State(state): State<Arc<AppState>>,
     Query(pagination): Query<Pagination>,
 ) -> Result<Json<MessagesResponse>, StatusCode> {
     let page = pagination.page.unwrap_or(1).max(1);
-    if page > MAX_UNAUTHENTICATED_LIST_PAGE
-        && !is_authenticated_reader(&state, &headers, auth.0.as_ref())
-    {
-        return Err(StatusCode::FORBIDDEN);
-    }
     let per_page = pagination.per_page.unwrap_or(50).clamp(1, 100);
     let offset = (page - 1) * per_page;
 
