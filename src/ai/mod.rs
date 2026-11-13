@@ -300,13 +300,24 @@ pub fn model_supports_effort(model: &str) -> bool {
 /// Returns whether `(provider, model)` accepts per-stage `AiRequest::reasoning_effort`
 /// when `[review] effort` or `--effort` is explicitly configured.
 ///
+/// These are the providers that send a stage's level in place of their own
+/// effort setting: as `reasoning_effort` or `reasoning.effort` on the OpenAI
+/// endpoints, `output_config.effort` for Claude, directly and on Vertex,
+/// `--effort` for claude-cli and kiro-cli, and `model_reasoning_effort` for
+/// codex-cli.
+///
 /// Note: `stdio-gemini` is the daemon's generic worker IPC transport shared by
 /// OpenAI, Bedrock, Vertex, Ollama, vLLM, and Gemini, so it gates on
-/// [`is_gemini_model_name`] just like `vertex`.
+/// [`is_gemini_model_name`].
 pub fn provider_accepts_per_stage_effort(provider: &str, model: &str) -> bool {
     match provider.trim().to_ascii_lowercase().as_str() {
         "gemini" => !model.trim().is_empty(),
-        "vertex" | "stdio-gemini" | "agy-cli" => {
+        "openai" | "openai-compatible" | "claude" | "claude-cli" | "codex-cli" | "kiro-cli" => true,
+        "vertex" => {
+            (is_gemini_model_name(model) && !agy_cli::model_has_effort_suffix(model))
+                || model.trim().to_ascii_lowercase().starts_with("claude")
+        }
+        "stdio-gemini" | "agy-cli" => {
             is_gemini_model_name(model) && !agy_cli::model_has_effort_suffix(model)
         }
         _ => false,

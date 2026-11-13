@@ -135,8 +135,11 @@ worktree_dir = "review_trees"
 timeout_seconds = 7200
 max_retries = 3
 ignore_files = ["MAINTAINERS", ".mailmap", ".gitignore", "LICENSES/"]
-# Reasoning effort on Gemini models: "low", "mid" (default on Gemini 4+),
-# "high", or "dynamic". Ignored on non-Gemini providers.
+# Reasoning effort for the review stages: "low", "mid" (default on Gemini
+# 4+), "high", or "dynamic". Honored on Gemini, the OpenAI providers,
+# Claude, claude-cli, codex-cli, kiro-cli and Vertex, and on agy-cli for a
+# Gemini base model name unless [ai.agy_cli] effort is set; ignored on
+# other providers.
 # effort = "mid"
 # Experimental (sashiko review only; ignored by the daemon): run the series
 # design assessment alongside bug review.
