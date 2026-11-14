@@ -222,15 +222,12 @@ impl ClaudeCliProvider {
 
         debug!("claude-cli prompt length: {} chars", prompt.len());
 
+        let effort = request.effort_or(self.effort.as_deref());
         let has_tools = request.tools.as_ref().is_some_and(|t| !t.is_empty());
         let working_directory = tempfile::tempdir().map_err(ClaudeCliError::WorkingDirectory)?;
         let mut command = Command::new(binary);
         command
-            .args(build_claude_args(
-                &self.model,
-                self.effort.as_deref(),
-                has_tools,
-            ))
+            .args(build_claude_args(&self.model, effort, has_tools))
             .current_dir(working_directory.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
