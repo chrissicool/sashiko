@@ -298,14 +298,15 @@ impl OpenAiResponsesClient {
     }
 
     fn build_request(&self, request: AiRequest) -> Result<ResponsesRequest> {
+        // The review stage's own level, or else the configured one.
+        let effort = request
+            .effort_or(self.effort.as_deref())
+            .map(str::to_string);
         let mut responses_req = translate_ai_request(request, self.max_tokens)?;
         responses_req.model = self.model.clone();
-        // Omitted unless configured, which leaves the model at whatever
-        // effort it defaults to.
-        responses_req.reasoning = self
-            .effort
-            .clone()
-            .map(|effort| ResponsesReasoningConfig { effort });
+        // Omitted unless set, which leaves the model at whatever effort it
+        // defaults to.
+        responses_req.reasoning = effort.map(|effort| ResponsesReasoningConfig { effort });
         responses_req.service_tier = self.service_tier;
         Ok(responses_req)
     }
@@ -1331,6 +1332,18 @@ mod tests {
         let built = client.build_request(sample_request()).unwrap();
         let json = serde_json::to_value(&built).unwrap();
         assert_eq!(json["service_tier"], "flex");
+    }
+
+    #[test]
+    fn stage_effort_wins_over_the_configured_one() {
+        let client = test_client("https://api.openai.com/v1", "gpt-5.4", Some("high"));
+        let request = AiRequest {
+            reasoning_effort: Some(crate::ai::ReasoningEffort::Low),
+            ..sample_request()
+        };
+
+        let json = serde_json::to_value(client.build_request(request).unwrap()).unwrap();
+        assert_eq!(json["reasoning"]["effort"], "low");
     }
 
     #[tokio::test]
