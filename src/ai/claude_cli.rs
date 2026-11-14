@@ -526,14 +526,11 @@ impl ClaudeCliProvider {
             }
         );
 
+        let effort = request.effort_or(self.effort.as_deref());
         let has_tools = request.tools.as_ref().is_some_and(|t| !t.is_empty());
         let mut command = Command::new(binary);
         command
-            .args(build_claude_args(
-                &self.model,
-                self.effort.as_deref(),
-                has_tools,
-            ))
+            .args(build_claude_args(&self.model, effort, has_tools))
             .current_dir(turn.dir.path())
             // A subscription login gets the one-hour cache, whose writes cost
             // twice the input rate against 1.25 times for five minutes, and a

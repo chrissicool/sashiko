@@ -263,7 +263,12 @@ impl AiProvider for CodexCliProvider {
 
     async fn generate_content(&self, request: AiRequest) -> Result<AiResponse> {
         self.prepare_routes().await;
-        let routes = lock_unpoisoned(&self.routes).clone();
+        let mut routes = lock_unpoisoned(&self.routes).clone();
+        // A stage's own level replaces the configured one on the primary
+        // route only; a fallback runs at the effort configured for it.
+        if let Some(effort) = request.reasoning_effort {
+            routes[0].effort = Some(effort.as_str().to_string());
+        }
         let prompt = build_prompt(&request);
         debug!("codex-cli prompt length: {} chars", prompt.len());
 

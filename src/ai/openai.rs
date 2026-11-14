@@ -389,6 +389,9 @@ impl OpenAiCompatClient {
     }
 
     fn build_request(&self, request: AiRequest) -> Result<OpenAiRequest> {
+        let effort = request
+            .effort_or(self.effort.as_deref())
+            .map(str::to_string);
         let mut openai_req = translate_ai_request(
             request,
             self.max_tokens,
@@ -399,9 +402,9 @@ impl OpenAiCompatClient {
         if self.send_empty_tool_call_content {
             fill_empty_tool_call_content(&mut openai_req.messages);
         }
-        // Omitted unless configured: some endpoints that do not implement
+        // Omitted unless set: some endpoints that do not implement
         // reasoning_effort reject the whole request over an unknown field.
-        openai_req.reasoning_effort = self.effort.clone();
+        openai_req.reasoning_effort = effort;
         openai_req.service_tier = self.service_tier;
         Ok(openai_req)
     }
@@ -939,8 +942,8 @@ fn translate_ai_request(
         temperature: request.temperature,
         max_tokens: max_tokens_field,
         max_completion_tokens: max_completion_tokens_field,
-        // Set by the caller, which holds the configured level; the translation
-        // has no view of it.
+        // Set by the caller, which weighs the stage's level against the
+        // configured one; the translation has no view of the latter.
         reasoning_effort: None,
         service_tier: None,
         response_format,
@@ -3069,5 +3072,27 @@ mod tests {
         let streamed = test_client("https://api.openai.com/v1", 4096, None).with_stream(true)?;
         assert_eq!(plain.cache_identity(), streamed.cache_identity());
         Ok(())
+    }
+
+    #[test]
+    fn stage_effort_wins_over_the_configured_one() {
+        let with_stage = |effort| AiRequest {
+            reasoning_effort: Some(effort),
+            ..sample_request()
+        };
+
+        // The stage's level replaces the configured default...
+        let configured = test_client("https://api.openai.com/v1", 65536, Some("high"));
+        let built = configured
+            .build_request(with_stage(crate::ai::ReasoningEffort::Low))
+            .unwrap();
+        assert_eq!(built.reasoning_effort.as_deref(), Some("low"));
+
+        // ...and is sent where nothing is configured.
+        let unset = test_client("https://api.openai.com/v1", 65536, None);
+        let built = unset
+            .build_request(with_stage(crate::ai::ReasoningEffort::Medium))
+            .unwrap();
+        assert_eq!(built.reasoning_effort.as_deref(), Some("medium"));
     }
 }

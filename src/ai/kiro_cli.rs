@@ -65,14 +65,26 @@ echo \"Kiro native tools are disabled for the Sashiko provider\" >&2\n\
 exit 1\n";
 
 /// Build the kiro-cli command arguments.
-fn build_args(model: &str, agent: &str) -> Vec<String> {
-    vec![
+///
+/// `--agent`, `--model` and `--effort` are flags of Kiro's V2 engine, which a
+/// V3 engine rejects, so the engine is named rather than left to Kiro's
+/// default. Each request starts its own process, so `effort`, the level the
+/// session starts at, is the request's own.
+fn build_args(model: &str, agent: &str, effort: Option<&str>) -> Vec<String> {
+    let mut args = vec![
         "acp".to_string(),
+        "--agent-engine".to_string(),
+        "v2".to_string(),
         "--agent".to_string(),
         agent.to_string(),
         "--model".to_string(),
         model.to_string(),
-    ]
+    ];
+    if let Some(effort) = effort {
+        args.push("--effort".to_string());
+        args.push(effort.to_string());
+    }
+    args
 }
 
 /// Create the isolated temporary workspace with a no-tool agent and deny-all hook.
@@ -102,12 +114,13 @@ impl KiroCliProvider {
         &self,
         prompt: &str,
         agent_name: &str,
+        effort: Option<&str>,
         isolated_workspace: Option<&TempDir>,
     ) -> Result<String> {
         let process = AcpProcess {
             label: "kiro-cli ACP".to_string(),
             binary: self.binary.clone(),
-            args: build_args(&self.model, agent_name),
+            args: build_args(&self.model, agent_name, effort),
             working_dir: isolated_workspace.map(|tmp| tmp.path().to_path_buf()),
             env: BTreeMap::new(),
             session_cwd: ".".to_string(),
@@ -121,6 +134,8 @@ impl KiroCliProvider {
 impl AiProvider for KiroCliProvider {
     async fn generate_content(&self, request: AiRequest) -> Result<AiResponse> {
         let prompt = build_prompt(&request);
+        // The review stage's own level; without one, Kiro's configured default.
+        let effort = request.effort_or(None);
         debug!("kiro-cli prompt length: {} chars", prompt.len());
 
         let (agent_name, isolated_workspace) = match &self.agent {
@@ -133,7 +148,7 @@ impl AiProvider for KiroCliProvider {
 
         let text = timeout(
             Duration::from_secs(self.timeout_secs),
-            self.run_acp_prompt(&prompt, &agent_name, isolated_workspace.as_ref()),
+            self.run_acp_prompt(&prompt, &agent_name, effort, isolated_workspace.as_ref()),
         )
         .await
         .map_err(|_| {
@@ -229,25 +244,32 @@ mod tests {
 
     #[test]
     fn test_command_args_default() {
-        let args = build_args("claude-sonnet-4", "sashiko-provider");
+        let args = build_args("claude-sonnet-4", "sashiko-provider", None);
         assert_eq!(args[0], "acp");
-        assert_eq!(args[1], "--agent");
-        assert_eq!(args[2], "sashiko-provider");
-        assert_eq!(args[3], "--model");
-        assert_eq!(args[4], "claude-sonnet-4");
+        assert_eq!(args[1], "--agent-engine");
+        assert_eq!(args[2], "v2");
+        assert_eq!(args[3], "--agent");
+        assert_eq!(args[4], "sashiko-provider");
+        assert_eq!(args[5], "--model");
+        assert_eq!(args[6], "claude-sonnet-4");
+        assert_eq!(args.len(), 7, "no effort, no --effort: {args:?}");
     }
 
     #[test]
     fn test_command_args_custom_agent() {
-        let args = build_args("claude-sonnet-4", "my-agent");
+        let args = build_args("claude-sonnet-4", "my-agent", Some("high"));
         assert_eq!(
             args,
             vec![
                 "acp".to_string(),
+                "--agent-engine".to_string(),
+                "v2".to_string(),
                 "--agent".to_string(),
                 "my-agent".to_string(),
                 "--model".to_string(),
                 "claude-sonnet-4".to_string(),
+                "--effort".to_string(),
+                "high".to_string(),
             ]
         );
     }
