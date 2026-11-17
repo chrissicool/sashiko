@@ -1,0 +1,62 @@
+[
+    {
+        "Commit": "ebfb03220bccb7445fdf5aa866e0b52e53c4037b",
+        "Fixed-by": "76ed904538b7966e735c4736a6e2cf7222ad67cf",
+        "subsystem": "httpd",
+        "problem_description": "NULL pointer dereference of errstr in server_fcgi(). The commit makes server_fcgi() set clt->clt_fcgi_error to \"\" around its direct call to server_read_httpcontent(), so that server_close() only records its message, and afterwards reads errstr = clt->clt_fcgi_error, resets the field to NULL and tests errstr[0]. server_read_httpcontent() can re-enter server_fcgi() for the same client: for a chunked request body it calls bev->readcb, server_read_httpchunks(), which after the last chunk switches to server_read_http() and parses a pipelined request through server_response() and server_file() into server_fcgi(). If that nested request also has a body, the inner server_fcgi() returns with clt_fcgi_error reset to NULL, and the outer one then dereferences a NULL errstr."
+    },
+    {
+        "Commit": "4d951e9375c9e68d1aed559bb61502fa0cca5b7a",
+        "Fixed-by": "111e0f2c1ef30bf25ee5a15c0939396c0bbad946",
+        "subsystem": "patch",
+        "problem_description": "Directory of the file to patch not unveiled in patch(1) main(). When the original file is named on the command line (filearg[0]), the commit unveils only that file itself with \"rwc\", besides \".\", tmpdir, outname, the patch file and rejname. With the default backup type, move_file() first calls backup_file(), which renames the original to a backup name such as file.orig in the same directory, before renaming TMPOUTNAME over the original. For a file outside the current directory tree, e.g. patch ../dir/file < diff, that directory is not unveiled, so the backup rename fails, move_file() reports \"Can't backup\" and the patched result is left in the temporary file under tmpdir instead of replacing the original."
+    },
+    {
+        "Commit": "8e9f5ebb9b62c58c190742e4234b17615eb4069a",
+        "Fixed-by": "b2087b6f6f2dcebb3bd6859cec8579fec62b3ceb",
+        "subsystem": "libc",
+        "problem_description": "Numeric IPv6 host strings rejected in getaddrinfo_async_run(). The commit moves the hnok_lenient() check on as->as.ai.hostname from after the numeric-address attempt to before the localhost and numeric-address handling, applied whenever AI_NUMERICHOST is not set. hnok_lenient() accepts only letters, digits, '.', '-' and '_', so a literal such as \"::1\" or a scoped \"fe80::1%em0\" now fails with EAI_FAIL before _asr_sockaddr_from_str() gets to parse it, and getaddrinfo() without AI_NUMERICHOST can no longer resolve IPv6 address literals."
+    },
+    {
+        "Commit": "a20706c9233fb814661b00173514cc66ca984f8e",
+        "Fixed-by": "0b58cb83b5f02b4885d36d371f1b7e017d3cb5e1",
+        "subsystem": "libc",
+        "problem_description": "Out-of-bounds read and missed \"..\" components for relative TZ names in tzpath_ok(). The new loop is preceded by name += sizeof(TZDIR) - 1, which is only meaningful for absolute names that passed the TZDIR prefix check but is applied to relative names as well. A relative name shorter than 19 characters, such as \"Europe/Berlin\", is scanned starting past its terminating NUL, and a longer one has its first 19 characters skipped, so \"/../\" in that part goes undetected. The loop also only matches \"..\" preceded by '/', so a relative name starting with \"../\", which the replaced strstr(name, \"../\") check rejected, would pass even at the correct offset."
+    },
+    {
+        "Commit": "c2ff6de80348ed0a3544eae49a6fb4f81ec30ed0",
+        "Fixed-by": "e04478398b198d24f1332ebb21453ae4493f88fa",
+        "subsystem": "ssh",
+        "problem_description": "Invalid free() of an interior pointer in match_cfg_line() in ssh's readconf.c. The commit makes the loop work on attrib = xstrdup(oattrib), so that the criteria=argument form can be split in place, and frees attrib at the end of each iteration and at out. For a negated criterion such as \"!host\", attrib is still advanced past the '!' with attrib++, so free(attrib) is passed a pointer one byte into the allocation, and any ssh_config with a negated Match criterion makes ssh abort in free(). The sshd counterpart in servconf.c gets the same xstrdup()/free() change but has no '!' negation, so it is not affected."
+    },
+    {
+        "Commit": "85baac77515140239632c5e733ba5c896915fadc",
+        "Fixed-by": "55b7e178aeac90d5e8eab5ea9e9d8c93714b8610",
+        "subsystem": "pfctl",
+        "problem_description": "DIOCGETLIMIT on a failed /dev/pf open in pfctl main(). In the -n (PF_OPT_NOACTION) branch, opening /dev/pf read-only is allowed to fail so that pfctl can still parse and check a ruleset with dev == -1, but the commit calls pfctl_read_limits(dev) there regardless of whether open() succeeded. pfctl_read_limits() issues DIOCGETLIMIT on descriptor -1 and exits with err(1, \"DIOCGETLIMIT\"), so a syntax check such as pfctl -nf /etc/pf.conf now fails whenever /dev/pf cannot be opened, e.g. for a non-root user, since /dev/pf is mode 0600."
+    },
+    {
+        "Commit": "5c389b79544373bccfce668b646e62e7ba9802a3",
+        "Fixed-by": "6a16e2b38b4c2329e78053486be431a1ce8bddf5",
+        "subsystem": "libtls",
+        "problem_description": "Legacy TLS version keywords and constants aliased to TLSv1.2. The commit redefines TLS_PROTOCOL_TLSv1_0 and TLS_PROTOCOL_TLSv1_1 to (1 << 3), the TLS_PROTOCOL_TLSv1_2 bit, and makes tls_config_parse_protocols() map \"tlsv1.0\" and \"tlsv1.1\" to TLS_PROTOCOL_TLSv1_2. A negation meant to exclude a legacy version therefore clears TLSv1.2: \"all:!tlsv1.0\" or \"!tlsv1.1\" leaves only TLSv1.3, and \"tlsv1.2:!tlsv1.1\" yields an empty protocol set without an error. Callers that mask out the TLS_PROTOCOL_TLSv1_0 or TLS_PROTOCOL_TLSv1_1 bits in tls_config_set_protocols() likewise disable TLSv1.2."
+    },
+    {
+        "Commit": "c1f8818c70b0a2dda195c4121f78004f13ef6c05",
+        "Fixed-by": "172a5cb9e97bbdbd24138e1da075cab9f863e85b",
+        "subsystem": "syslogd",
+        "problem_description": "Use-after-free of the TLS context after a loghost connection error in syslogd. The commit moves the reconnect timer out of the bufferevent's ev_write into the new f_un.f_forw.f_ev and replaces tcp_connect_retry() with loghost_retry(), which only arms f_ev; it drops the bufferevent_setfd(bufev, -1) call that removed the bufferevent's ev_read and ev_write events. tcp_errorcb() and the error path of tcp_connectcb() still tls_free() f_ctx and close f_file before calling loghost_retry(), so the bufferevent's read and write events stay registered for the closed descriptor. After a TLS connection error those events still point at the buffertls callbacks, which use the freed context through bt_ctx."
+    },
+    {
+        "Commit": "b8c7370936e707424d11478a3f40849131c4e6df",
+        "Fixed-by": "54735d0f432ffccae5e55a230c6f25f614a5dcc2",
+        "subsystem": "vmd",
+        "problem_description": "Over-strict Virtio 1.x queue layout check disables valid queues in virtio_update_qa(). For a device with VIRTIO_F_VERSION_1 negotiated, the commit requires queue_avail - queue_desc to equal sizeof(struct vring_desc) * qs and queue_used - queue_desc to equal VIRTQUEUE_ALIGN() of the end of the available ring, i.e. the legacy Virtio 0.9 layout with the used ring padded to VIRTIO_PAGE_SIZE, and otherwise sets vq_enabled to 0 and returns. A Virtio 1.x driver programs the descriptor, available and used area addresses independently and need not page-align the used ring, so guests that lay out their rings differently, such as Linux, have their queues silently disabled and their virtio devices stop working."
+    },
+    {
+        "Commit": "1ccd5a3a526ef621cabffc9d6ee7b6094215a612",
+        "Fixed-by": "ea1f4f05656a3a209ab5cd070f6ba43f06485af8",
+        "subsystem": "calendar",
+        "problem_description": "Missing pledge promises and exec unveils for calendar -a in main(). The commit replaces the \"tmppath\" promise of the doall pledge with unveil(\"/tmp\", \"rwc\") and unveil(\"/\", \"r\"), but the new pledge is \"stdio rpath fattr getpw id proc exec\" without the wpath and cpath its own message announces, so the tmpfile() call in opencal(), which creates a file in /tmp with mkstemp(), violates pledge and kills the per-user child. No path is unveiled with \"x\" either, so the execl() of _PATH_CPP in opencal() and of _PATH_SENDMAIL in closecal() fail, and calendar -a can neither preprocess calendar files nor send the reminder mail."
+    }
+]
