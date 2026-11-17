@@ -2462,8 +2462,12 @@ pub async fn refresh_remote_with_policy(
             }
         }
 
-        // If we fetched 'origin', also keep local tracking branches (master/main) in sync
-        // with origin so local branches do not become stale over time.
+        // If we fetched 'origin', fast-forward the local master/main to it so
+        // local branches do not become stale over time. A fetch from the
+        // repository itself rather than update-ref: git then refuses a branch
+        // checked out in any worktree, whose index and files would otherwise
+        // stay behind and show the new commits reverted as staged changes,
+        // and refuses anything but a fast-forward, which keeps local commits.
         if name == "origin" {
             for default_branch in ["master", "main"] {
                 let remote_ref = format!("refs/remotes/origin/{}", default_branch);
@@ -2483,7 +2487,8 @@ pub async fn refresh_remote_with_policy(
 
                 if remote_exists && local_exists {
                     let _ = crate::git_cmd::in_dir_async(repo_path)
-                        .args(["update-ref", &local_ref, &remote_ref])
+                        .args(["fetch", "--quiet", "--no-write-fetch-head", "."])
+                        .arg(format!("{remote_ref}:{local_ref}"))
                         .output()
                         .await;
                 }
@@ -3435,81 +3440,114 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn test_ensure_remote_syncs_local_master_branch() -> Result<()> {
-        let remote_dir = tempfile::tempdir()?;
-        let local_dir = tempfile::tempdir()?;
+    /// Runs git in `dir` and returns its trimmed stdout, failing on a
+    /// non-zero exit so a broken fixture does not pass as a result.
+    async fn git_out(dir: &Path, args: &[&str]) -> Result<String> {
+        let out = crate::git_cmd::in_dir_async(dir)
+            .args(args)
+            .output()
+            .await?;
+        anyhow::ensure!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
 
-        // Init upstream remote repo with an initial commit on master
-        crate::git_cmd::in_dir_async(remote_dir.path())
-            .args(["init", "-b", "master"])
-            .output()
-            .await?;
-        crate::git_cmd::in_dir_async(remote_dir.path())
-            .args(["config", "user.name", "Test"])
-            .output()
-            .await?;
-        crate::git_cmd::in_dir_async(remote_dir.path())
-            .args(["config", "user.email", "test@example.com"])
-            .output()
-            .await?;
-        std::fs::write(remote_dir.path().join("file.txt"), "v1")?;
-        crate::git_cmd::in_dir_async(remote_dir.path())
-            .args(["add", "file.txt"])
-            .output()
-            .await?;
-        crate::git_cmd::in_dir_async(remote_dir.path())
-            .args(["commit", "-m", "commit 1"])
-            .output()
-            .await?;
+    /// Commits `content` to file.txt in `dir` and returns the new commit.
+    async fn commit_file(dir: &Path, content: &str) -> Result<String> {
+        std::fs::write(dir.join("file.txt"), content)?;
+        git_out(dir, &["add", "file.txt"]).await?;
+        git_out(dir, &["commit", "-q", "-m", content]).await?;
+        git_out(dir, &["rev-parse", "HEAD"]).await
+    }
 
-        // Clone local repo from remote
-        crate::git_cmd::detached_async()
-            .args([
-                "clone",
-                remote_dir.path().to_str().unwrap(),
-                local_dir.path().to_str().unwrap(),
-            ])
-            .output()
-            .await?;
-
-        // Add a second commit to upstream
-        std::fs::write(remote_dir.path().join("file.txt"), "v2")?;
-        crate::git_cmd::in_dir_async(remote_dir.path())
-            .args(["commit", "-am", "commit 2"])
-            .output()
-            .await?;
-        let upstream_sha = String::from_utf8_lossy(
-            &crate::git_cmd::in_dir_async(remote_dir.path())
-                .args(["rev-parse", "master"])
-                .output()
-                .await?
-                .stdout,
-        )
-        .trim()
-        .to_string();
-
-        // Run ensure_remote on local repo for 'origin'
-        ensure_remote(
-            local_dir.path(),
-            "origin",
-            remote_dir.path().to_str().unwrap(),
-            true,
+    /// An upstream repository with one commit on master and a clone of it
+    /// with master checked out; returns both and the commit.
+    async fn origin_and_clone() -> Result<(TempDir, TempDir, String)> {
+        let upstream = tempfile::tempdir()?;
+        let clone = tempfile::tempdir()?;
+        git_out(upstream.path(), &["init", "-q", "-b", "master"]).await?;
+        git_out(upstream.path(), &["config", "user.name", "Test"]).await?;
+        git_out(
+            upstream.path(),
+            &["config", "user.email", "test@example.com"],
         )
         .await?;
-
-        // Verify local branch 'master' was updated to upstream_sha
-        let local_master_sha = String::from_utf8_lossy(
-            &crate::git_cmd::in_dir_async(local_dir.path())
-                .args(["rev-parse", "refs/heads/master"])
-                .output()
-                .await?
-                .stdout,
+        let first = commit_file(upstream.path(), "v1").await?;
+        git_out(
+            clone.path(),
+            &["clone", "-q", upstream.path().to_str().unwrap(), "."],
         )
-        .trim()
-        .to_string();
-        assert_eq!(local_master_sha, upstream_sha);
+        .await?;
+        git_out(clone.path(), &["config", "user.name", "Test"]).await?;
+        git_out(clone.path(), &["config", "user.email", "test@example.com"]).await?;
+        Ok((upstream, clone, first))
+    }
 
+    async fn fetch_origin(clone: &Path, upstream: &Path) -> Result<()> {
+        ensure_remote(clone, "origin", upstream.to_str().unwrap(), true).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_ensure_remote_fast_forwards_local_master_branch() -> Result<()> {
+        let (upstream, clone, _) = origin_and_clone().await?;
+        git_out(clone.path(), &["checkout", "-q", "--detach"]).await?;
+        let second = commit_file(upstream.path(), "v2").await?;
+
+        fetch_origin(clone.path(), upstream.path()).await?;
+
+        assert_eq!(
+            git_out(clone.path(), &["rev-parse", "refs/heads/master"]).await?,
+            second
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_ensure_remote_leaves_checked_out_master_alone() -> Result<()> {
+        let (upstream, clone, first) = origin_and_clone().await?;
+        let second = commit_file(upstream.path(), "v2").await?;
+
+        fetch_origin(clone.path(), upstream.path()).await?;
+
+        // Moving the ref under a checkout would leave its index and files at
+        // the old commit, so the new commits would show as staged reverts.
+        assert_eq!(
+            git_out(clone.path(), &["rev-parse", "refs/heads/master"]).await?,
+            first
+        );
+        assert_eq!(
+            git_out(clone.path(), &["rev-parse", "refs/remotes/origin/master"]).await?,
+            second
+        );
+        assert_eq!(
+            git_out(
+                clone.path(),
+                &["status", "--porcelain", "--untracked-files=no"]
+            )
+            .await?,
+            ""
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_ensure_remote_keeps_diverged_local_master() -> Result<()> {
+        let (upstream, clone, _) = origin_and_clone().await?;
+        let local = commit_file(clone.path(), "local").await?;
+        git_out(clone.path(), &["checkout", "-q", "--detach"]).await?;
+        commit_file(upstream.path(), "v2").await?;
+
+        fetch_origin(clone.path(), upstream.path()).await?;
+
+        assert_eq!(
+            git_out(clone.path(), &["rev-parse", "refs/heads/master"]).await?,
+            local
+        );
         Ok(())
     }
 
