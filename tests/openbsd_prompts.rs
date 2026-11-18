@@ -144,6 +144,21 @@ fn openbsd_maintainer_notes_select_by_path_and_symbol() {
     let syscall = notes_for(&["sys/kern/syscalls.master"], "");
     assert!(syscall.contains(&"syscall".to_string()), "{syscall:?}");
 
-    let unrelated = notes_for(&["usr.bin/ssh/ssh.c"], "+\tint x;\n");
+    for file in ["lib/libc/stdlib/malloc.c", "lib/librthread/rthread.c"] {
+        let libc = notes_for(&[file], "");
+        assert_eq!(libc, vec!["lib".to_string(), "libc".to_string()], "{file}");
+    }
+    let libutil = notes_for(&["lib/libutil/imsg.c"], "");
+    assert_eq!(libutil, vec!["lib".to_string()]);
+
+    let regress = notes_for(&["regress/sys/net/pf_forward/Makefile"], "");
+    assert_eq!(regress, vec!["regress".to_string()]);
+
+    let program = notes_for(&["usr.bin/ssh/ssh.c"], "+\tint x;\n");
+    assert_eq!(program, vec!["programs".to_string()]);
+
+    // The programs note goes by the C file extensions, so the Perl package
+    // tools beside the C programs get no note.
+    let unrelated = notes_for(&["usr.sbin/pkg_add/OpenBSD/PkgAdd.pm"], "+\tmy $x;\n");
     assert_eq!(unrelated, Vec::<String>::new());
 }
