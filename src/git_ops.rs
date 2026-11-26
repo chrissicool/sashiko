@@ -672,6 +672,7 @@ impl GitWorktree {
             .env("GIT_COMMITTER_EMAIL", "sashiko@localhost")
             .args(["-c", "safe.bareRepository=all"])
             .arg("am")
+            .arg("--committer-date-is-author-date")
             .arg(format!("-p{}", strip));
         if let Some(directory) = directory {
             cmd.arg(format!("--directory={directory}"));
@@ -3189,6 +3190,28 @@ mod tests {
                 run_test_git(&worktree.path, &["rev-parse", "--git-path", "rebase-apply"]).await?;
             assert!(!worktree.path.join(am_state).exists());
         }
+        worktree.remove().await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_apply_patch_dates_the_commit_from_the_mail() -> Result<()> {
+        let repo = commit_resolution_repo().await?;
+        let head = get_commit_hash(repo.path(), "HEAD").await?;
+        let mbox = "From: Test User <test@example.com>\n\
+                    Date: Tue, 14 Nov 2023 22:13:20 +0000\n\
+                    Subject: [PATCH] example\n\n\
+                    diff --git a/value.txt b/value.txt\n\
+                    --- a/value.txt\n\
+                    +++ b/value.txt\n\
+                    @@ -1 +1 @@\n\
+                    -base\n\
+                    +new\n";
+
+        let worktree = GitWorktree::new(repo.path(), &head, None).await?;
+        worktree.apply_patch(mbox, false).await?;
+        let committed = run_test_git(&worktree.path, &["log", "-1", "--format=%ct"]).await?;
+        assert_eq!(committed.trim(), "1700000000");
         worktree.remove().await?;
         Ok(())
     }
