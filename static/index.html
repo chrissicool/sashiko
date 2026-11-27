@@ -4657,7 +4657,9 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
             for (let t = startSec; t <= endSec; t += stepSec) sorted.push(t);
             const labels = sorted.map(ts => {
                 const d = new Date(ts * 1000);
-                return spanSec <= 86400 * 2 ? d.toISOString().slice(11, 16) : d.toISOString().slice(0, 10);
+                if (spanSec <= 86400 * 2) return d.toISOString().slice(11, 16);
+                if (stepSec < 86400) return d.toISOString().slice(5, 16).replace('T', ' ');
+                return d.toISOString().slice(0, 10);
             });
             return { sorted, labels };
         }
@@ -4784,7 +4786,9 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
                 const w = state.statsHealthWin;
                 return `<span class="bug-filter-label">Window</span>
                     <button type="button" data-health-win="1h" class="${w === '1h' ? 'active' : ''}">1h</button>
-                    <button type="button" data-health-win="24h" class="${w === '24h' ? 'active' : ''}">24h</button>`;
+                    <button type="button" data-health-win="24h" class="${w === '24h' ? 'active' : ''}">24h</button>
+                    <button type="button" data-health-win="7d" class="${w === '7d' ? 'active' : ''}">7d</button>
+                    <button type="button" data-health-win="30d" class="${w === '30d' ? 'active' : ''}">30d</button>`;
             }
             if (tab === 'bugs') {
                 const w = state.statsBugsWin;
@@ -4869,12 +4873,29 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
         // TAB 1: HEALTH — ONGOING MONITORING (#/stats/health)
         // ---------------------------------------------------------------------
         async function renderHealthStatsTab(renderSeq) {
-            const win = state.statsHealthWin === '1h' ? '1h' : '24h';
-            const winHours = win === '1h' ? 1 : 24;
-            const scale7d = (7 * 24) / winHours;
-            const scale30d = (30 * 24) / winHours;
-            const spanSec = winHours * 3600;
-            const stepSec = win === '1h' ? 300 : 3600;
+            // Each window compares itself with two baselines, scaled to its own
+            // length. The 30d window looks back past the 45d hourly retention,
+            // so its whole batch reads daily data and its charts step by day.
+            const healthWinCfg = {
+                '1h': { hours: 1, step: 300, offset: '7d', baselines: [
+                    { label: '7d Hourly Avg', range: '7d', scale: 7 * 24 },
+                    { label: '30d Hourly Avg', range: '30d', scale: 30 * 24 }] },
+                '24h': { hours: 24, step: 3600, offset: '7d', baselines: [
+                    { label: '7d Daily Avg', range: '7d', scale: 7 },
+                    { label: '30d Daily Avg', range: '30d', scale: 30 }] },
+                '7d': { hours: 7 * 24, step: 3600, offset: '7d', baselines: [
+                    { label: 'Previous 7d', range: '7d', offset: '7d', scale: 1 },
+                    { label: '30d Weekly Avg', range: '30d', scale: 30 / 7 }] },
+                '30d': { hours: 30 * 24, step: 86400, offset: '30d', baselines: [
+                    { label: 'Previous 30d', range: '30d', offset: '30d', scale: 1 },
+                    { label: '90d Monthly Avg', range: '90d', scale: 3 }] }
+            };
+            const win = (state.statsHealthWin in healthWinCfg) ? state.statsHealthWin : '24h';
+            const winCfg = healthWinCfg[win];
+            const [base1, base2] = winCfg.baselines;
+            const baseQuery = (b, sel) => `sum(increase(${sel}[${b.range}]${b.offset ? ` offset ${b.offset}` : ''}))`;
+            const spanSec = winCfg.hours * 3600;
+            const stepSec = winCfg.step;
             const endSec = alignedEndUtc(stepSec);
             const startSec = endSec - spanSec + stepSec;
             const startStr = String(startSec);
@@ -4884,15 +4905,15 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
             const r = await promBatch([
                 { id: 'bf', query: 'sashiko_stats_backfill_complete' },
                 { id: 'ingCurr', query: `sum(increase(sashiko_messages_ingested_total[${win}]))` },
-                { id: 'ing7d', query: 'sum(increase(sashiko_messages_ingested_total[7d]))' },
-                { id: 'ing30d', query: 'sum(increase(sashiko_messages_ingested_total[30d]))' },
+                { id: 'ingBase1', query: baseQuery(base1, 'sashiko_messages_ingested_total') },
+                { id: 'ingBase2', query: baseQuery(base2, 'sashiko_messages_ingested_total') },
                 { id: 'revBySt', query: `sum by (status) (increase(sashiko_reviews_completed_total[${win}]))` },
-                { id: 'rev7d', query: 'sum(increase(sashiko_reviews_completed_total[7d]))' },
-                { id: 'rev30d', query: 'sum(increase(sashiko_reviews_completed_total[30d]))' },
+                { id: 'revBase1', query: baseQuery(base1, 'sashiko_reviews_completed_total') },
+                { id: 'revBase2', query: baseQuery(base2, 'sashiko_reviews_completed_total') },
                 { id: 'logByLvl', query: `sum by (level) (increase(sashiko_log_events_total[${win}]))` },
                 { id: 'tokByDir', query: `sum by (direction) (increase(sashiko_ai_tokens_total[${win}]))` },
-                { id: 'tok7d', query: 'sum(increase(sashiko_ai_tokens_total[7d]))' },
-                { id: 'tok30d', query: 'sum(increase(sashiko_ai_tokens_total[30d]))' },
+                { id: 'tokBase1', query: baseQuery(base1, 'sashiko_ai_tokens_total') },
+                { id: 'tokBase2', query: baseQuery(base2, 'sashiko_ai_tokens_total') },
                 { id: 'aiErrTot', query: `sum(increase(sashiko_ai_errors_total[${win}]))` },
                 { id: 'workerRestarts', query: `sum(increase(sashiko_worker_restarts_total[${win}]))` },
                 { id: 'gitRemotes', query: 'sashiko_git_remotes' },
@@ -4903,13 +4924,13 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
                 { id: 'outboxDepth', query: 'sum(sashiko_outbox_depth{status="Pending"})' },
                 { id: 'emailOutboxDepth', query: 'sashiko_outbox_depth{channel="email"}' },
                 { id: 'emailEvCurr', query: `sum by (outcome) (increase(sashiko_outbox_events_total{channel="email"}[${win}]))` },
-                { id: 'emailSent7d', query: 'sum(increase(sashiko_outbox_events_total{channel="email",outcome="sent"}[7d]))' },
-                { id: 'emailSent30d', query: 'sum(increase(sashiko_outbox_events_total{channel="email",outcome="sent"}[30d]))' },
+                { id: 'emailSentBase1', query: baseQuery(base1, 'sashiko_outbox_events_total{channel="email",outcome="sent"}') },
+                { id: 'emailSentBase2', query: baseQuery(base2, 'sashiko_outbox_events_total{channel="email",outcome="sent"}') },
                 { id: 'fetchDepth', query: 'sashiko_fetch_queue_depth{status="Pending"}' },
                 { id: 'cooldown', query: 'sashiko_ai_quota_cooldown_seconds' },
                 { id: 'aiP90', query: `histogram_quantile(0.9, sum by (le) (increase(sashiko_ai_request_duration_seconds_bucket[${win}])))` },
                 { id: 'rngIng', query: `sum(increase(sashiko_messages_ingested_total[${stepStr}]))`, start: startStr, end: endStr, step: stepStr },
-                { id: 'rngIngOff', query: `sum(increase(sashiko_messages_ingested_total[${stepStr}] offset 7d))`, start: startStr, end: endStr, step: stepStr },
+                { id: 'rngIngOff', query: `sum(increase(sashiko_messages_ingested_total[${stepStr}] offset ${winCfg.offset}))`, start: startStr, end: endStr, step: stepStr },
                 { id: 'rngRev', query: `sum by (status) (increase(sashiko_reviews_completed_total[${stepStr}]))`, start: startStr, end: endStr, step: stepStr },
                 { id: 'rngEmail', query: `sum by (outcome) (increase(sashiko_outbox_events_total{channel="email"}[${stepStr}]))`, start: startStr, end: endStr, step: stepStr },
                 { id: 'rngTok', query: `sum by (direction) (increase(sashiko_ai_tokens_total[${stepStr}]))`, start: startStr, end: endStr, step: stepStr },
@@ -4919,14 +4940,14 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
             updateBackfillBanner(r.bf);
 
             const ingTot = Math.round(promScalar(r.ingCurr));
-            const ingAvg7 = promScalar(r.ing7d) / scale7d;
-            const ingAvg30 = promScalar(r.ing30d) / scale30d;
+            const ingAvg7 = promScalar(r.ingBase1) / base1.scale;
+            const ingAvg30 = promScalar(r.ingBase2) / base2.scale;
 
             const revMap = promMapBy(r.revBySt, 'status');
             const revTot = Math.round(Object.values(revMap).reduce((a, b) => a + b, 0));
             const revFail = Math.round((revMap['Failed'] || 0) + (revMap['Failed To Apply'] || 0));
-            const revAvg7 = promScalar(r.rev7d) / scale7d;
-            const revAvg30 = promScalar(r.rev30d) / scale30d;
+            const revAvg7 = promScalar(r.revBase1) / base1.scale;
+            const revAvg30 = promScalar(r.revBase2) / base2.scale;
 
             const emailDepthMap = promMapBy(r.emailOutboxDepth, 'status');
             const emailPending = Math.round(emailDepthMap['Pending'] || 0);
@@ -4935,8 +4956,8 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
             const emailEvMap = promMapBy(r.emailEvCurr, 'outcome');
             const emailSentCurr = Math.round(emailEvMap['sent'] || 0);
             const emailFailCurr = Math.round(emailEvMap['failed'] || 0);
-            const emailSentAvg7 = promScalar(r.emailSent7d) / scale7d;
-            const emailSentAvg30 = promScalar(r.emailSent30d) / scale30d;
+            const emailSentAvg7 = promScalar(r.emailSentBase1) / base1.scale;
+            const emailSentAvg30 = promScalar(r.emailSentBase2) / base2.scale;
 
             const logMap = promMapBy(r.logByLvl, 'level');
             const errCnt = Math.round(logMap['error'] || 0);
@@ -4944,8 +4965,8 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
 
             const tokMap = promMapBy(r.tokByDir, 'direction');
             const tokTot = Math.round(Object.values(tokMap).reduce((a, b) => a + b, 0));
-            const tokAvg7 = promScalar(r.tok7d) / scale7d;
-            const tokAvg30 = promScalar(r.tok30d) / scale30d;
+            const tokAvg7 = promScalar(r.tokBase1) / base1.scale;
+            const tokAvg30 = promScalar(r.tokBase2) / base2.scale;
             const tokInAll = (tokMap['uncached_in'] || 0) + (tokMap['cached_in'] || 0);
             const cachePct = tokInAll > 0 ? Math.round(((tokMap['cached_in'] || 0) / tokInAll) * 100) + '% prompt cache' : '';
 
@@ -5033,11 +5054,10 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
                 ]
             ];
 
-            const avgUnit = win === '1h' ? 'Hourly' : 'Daily';
             let html = `<h2>Service Health</h2>` +
-                renderSummaryTable(['Metric', `Last ${win}`, `7d ${avgUnit} Avg`, `30d ${avgUnit} Avg`, 'Detail'], rows);
+                renderSummaryTable(['Metric', `Last ${win}`, base1.label, base2.label, 'Detail'], rows);
 
-            html += `<h2>Ingestion vs 7d Ago</h2><div class="stats-chart-wrap"><div id="health-chart-ingest" class="chart-container"></div></div>`;
+            html += `<h2>Ingestion vs ${winCfg.offset} Ago</h2><div class="stats-chart-wrap"><div id="health-chart-ingest" class="chart-container"></div></div>`;
             html += `<h2>Review Outcomes</h2><div class="stats-chart-wrap"><div id="health-chart-reviews" class="chart-container"></div></div>`;
             html += `<h2>Outgoing Emails</h2><div class="stats-chart-wrap"><div id="health-chart-emails" class="chart-container"></div></div>`;
             html += `<h2>Token Burn</h2><div class="stats-chart-wrap"><div id="health-chart-tokens" class="chart-container"></div></div>`;
@@ -5068,13 +5088,13 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
             const axis = buildFixedAxis(startSec, endSec, stepSec, spanSec);
 
             mountStatsChart('health-chart-ingest', {
-                legend: { data: ['Current', '7d Ago'], bottom: 0 },
+                legend: { data: ['Current', `${winCfg.offset} Ago`], bottom: 0 },
                 grid: { left: '3%', right: '4%', bottom: '12%', top: '8%', containLabel: true },
                 xAxis: { type: 'category', data: axis.labels },
                 yAxis: { type: 'value', splitLine: { lineStyle: { type: 'dashed' } } },
                 series: [
                     { name: 'Current', type: 'line', smooth: true, showSymbol: false, itemStyle: { color: pal.pending }, areaStyle: { opacity: 0.12 }, data: seriesIntsAt(r.rngIng[0], axis.sorted) },
-                    { name: '7d Ago', type: 'line', smooth: true, showSymbol: false, lineStyle: { type: 'dashed', width: 1.5 }, itemStyle: { color: pal.muted }, data: seriesIntsAt(r.rngIngOff[0], axis.sorted) }
+                    { name: `${winCfg.offset} Ago`, type: 'line', smooth: true, showSymbol: false, lineStyle: { type: 'dashed', width: 1.5 }, itemStyle: { color: pal.muted }, data: seriesIntsAt(r.rngIngOff[0], axis.sorted) }
                 ]
             });
 
