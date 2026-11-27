@@ -693,6 +693,7 @@ pub struct AppState {
     stats_bug_facets_unrestricted_cache: AsyncCache<Vec<crate::db::BugSubsystemFacetSummary>>,
     stats_rollup_sum_cache: AsyncMapCache<RollupSumCacheKey, Vec<crate::db::RollupBucketRow>>,
     project_releases_cache: AsyncCache<Vec<(String, i64)>>,
+    sashiko_builds_cache: AsyncCache<Vec<(String, i64)>>,
     pub(crate) stats_api: StatsApiResources,
 }
 
@@ -736,6 +737,15 @@ impl AppState {
                     load_recent_release_tags(project, &repo_path).await,
                 )
             })
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Returns each Sashiko build that reviewed something and the UNIX time of
+    /// its first review, cached for 1 hour.
+    pub async fn get_cached_sashiko_builds(&self) -> Vec<(String, i64)> {
+        self.sashiko_builds_cache
+            .get_or_fetch(|| async { self.db.get_sashiko_build_first_reviews().await })
             .await
             .unwrap_or_default()
     }
@@ -1039,6 +1049,7 @@ pub fn build_router(
         stats_bug_facets_unrestricted_cache: AsyncCache::new(Duration::from_secs(60)),
         stats_rollup_sum_cache: AsyncMapCache::new_bounded(Duration::from_secs(60), 128),
         project_releases_cache: AsyncCache::new(Duration::from_secs(3600)),
+        sashiko_builds_cache: AsyncCache::new(Duration::from_secs(3600)),
         stats_api: StatsApiResources::new(),
     });
 
@@ -6212,6 +6223,7 @@ mod tests {
             stats_bug_facets_unrestricted_cache: AsyncCache::new(Duration::from_secs(15)),
             stats_rollup_sum_cache: AsyncMapCache::new_bounded(Duration::from_secs(30), 128),
             project_releases_cache: AsyncCache::new(Duration::from_secs(3600)),
+            sashiko_builds_cache: AsyncCache::new(Duration::from_secs(3600)),
             stats_api: StatsApiResources::new(),
         });
 
@@ -6878,6 +6890,7 @@ mod tests {
                 stats_bug_facets_unrestricted_cache: AsyncCache::new(Duration::from_secs(15)),
                 stats_rollup_sum_cache: AsyncMapCache::new_bounded(Duration::from_secs(30), 128),
                 project_releases_cache: AsyncCache::new(Duration::from_secs(3600)),
+                sashiko_builds_cache: AsyncCache::new(Duration::from_secs(3600)),
                 stats_api: StatsApiResources::new(),
             })
         };
@@ -6951,6 +6964,7 @@ mod tests {
                 stats_bug_facets_unrestricted_cache: AsyncCache::new(Duration::from_secs(15)),
                 stats_rollup_sum_cache: AsyncMapCache::new_bounded(Duration::from_secs(30), 128),
                 project_releases_cache: AsyncCache::new(Duration::from_secs(3600)),
+                sashiko_builds_cache: AsyncCache::new(Duration::from_secs(3600)),
                 stats_api: StatsApiResources::new(),
             })
         };
@@ -7128,6 +7142,7 @@ mod tests {
             stats_bug_facets_unrestricted_cache: AsyncCache::new(Duration::from_secs(15)),
             stats_rollup_sum_cache: AsyncMapCache::new_bounded(Duration::from_secs(30), 128),
             project_releases_cache: AsyncCache::new(Duration::from_secs(3600)),
+            sashiko_builds_cache: AsyncCache::new(Duration::from_secs(3600)),
             stats_api: StatsApiResources::new(),
             local_token: None,
             email_worker_heartbeat: None,
@@ -9139,6 +9154,7 @@ F:	*
             stats_bug_facets_unrestricted_cache: AsyncCache::new(Duration::from_secs(15)),
             stats_rollup_sum_cache: AsyncMapCache::new_bounded(Duration::from_secs(30), 128),
             project_releases_cache: AsyncCache::new(Duration::from_secs(3600)),
+            sashiko_builds_cache: AsyncCache::new(Duration::from_secs(3600)),
             stats_api: StatsApiResources::new(),
             sign_in_link_rate_limiter: SignInLinkRateLimiter::new(),
         });
@@ -9522,6 +9538,7 @@ F:	*
             stats_bug_facets_unrestricted_cache: AsyncCache::new(Duration::from_secs(15)),
             stats_rollup_sum_cache: AsyncMapCache::new_bounded(Duration::from_secs(30), 128),
             project_releases_cache: AsyncCache::new(Duration::from_secs(3600)),
+            sashiko_builds_cache: AsyncCache::new(Duration::from_secs(3600)),
             stats_api: StatsApiResources::new(),
         });
 

@@ -175,6 +175,12 @@ pub static DB_METRIC_CATALOG: &[MetricDef] = &[
         unit: "seconds",
     },
     MetricDef {
+        name: "sashiko_build_first_review_timestamp_seconds",
+        metric_type: MetricType::Gauge,
+        help: "UNIX timestamp of the first review by each Sashiko build, labelled with the version its reviews record.",
+        unit: "seconds",
+    },
+    MetricDef {
         name: "sashiko_pipeline_window_reviews",
         metric_type: MetricType::Gauge,
         help: "Number of completed non-inherited reviews aggregated in each N-review window.",
@@ -1516,6 +1522,26 @@ async fn populate_instant_metrics(
             .collect();
         out.insert(
             "sashiko_project_release_timestamp_seconds".to_string(),
+            samples,
+        );
+    }
+
+    if needed.contains("sashiko_build_first_review_timestamp_seconds") {
+        let samples = state
+            .get_cached_sashiko_builds()
+            .await
+            .into_iter()
+            .map(|(version, ts)| {
+                let mut l = Labels::new();
+                l.insert("version".to_string(), version);
+                EvalSample {
+                    labels: l,
+                    value: ts as f64,
+                }
+            })
+            .collect();
+        out.insert(
+            "sashiko_build_first_review_timestamp_seconds".to_string(),
             samples,
         );
     }

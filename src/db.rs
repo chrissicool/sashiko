@@ -18318,6 +18318,41 @@ mod tests {
         assert!(!other.covers(&subset));
     }
 
+    #[tokio::test]
+    async fn test_sashiko_build_first_reviews_dates_each_build_by_its_first_review() -> Result<()> {
+        let db = Database::new(&DatabaseSettings {
+            url: ":memory:".into(),
+            token: String::new(),
+        })
+        .await?;
+        db.migrate().await?;
+
+        let diff = "diff --git a/f.c b/f.c\n--- a/f.c\n+++ b/f.c\n@@ -1 +1 @@\n-a\n+b\n";
+        let pid = "0123456789abcdef0123456789abcdef01234567";
+        for (series, hash, created_at) in [
+            ("v1", Some("bbbb"), 3000),
+            ("v2", Some("aaaa"), 2000),
+            ("v3", Some("aaaa"), 1000),
+            ("v4", None, 500),
+            ("v5", Some(""), 400),
+        ] {
+            let (ps, patch) = create_series_with_patch_id(&db, series, None, diff, pid).await?;
+            let review = complete_clean_review(&db, ps, patch, "pro").await?;
+            db.conn
+                .execute(
+                    "UPDATE reviews SET created_at = ?, prompts_hash = ? WHERE id = ?",
+                    libsql::params![created_at, hash, review],
+                )
+                .await?;
+        }
+
+        assert_eq!(
+            db.get_sashiko_build_first_reviews().await?,
+            vec![("aaaa".to_string(), 1000), ("bbbb".to_string(), 3000)]
+        );
+        Ok(())
+    }
+
     /// The clean-review lookup returns finished reviews of other patches
     /// that share a Git patch ID, newest first, flags the ones with
     /// findings, and never returns a review that itself inherited its

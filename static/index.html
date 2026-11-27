@@ -4683,42 +4683,60 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
             return totals;
         }
 
-        function buildReleaseMarkLine(releasesVec, sortedTs, labels, stepSec, pal) {
-            if (!Array.isArray(releasesVec) || !releasesVec.length || !sortedTs.length) return undefined;
+        // Marks project releases and, when `buildsVec` is given, the first
+        // review of each Sashiko build. Builds that share a bucket get one
+        // mark, named after the oldest with a count of the others. Their
+        // labels sit at the line's foot so a release in the same bucket
+        // stays readable.
+        function buildReleaseMarkLine(releasesVec, sortedTs, labels, stepSec, pal, buildsVec = []) {
+            if (!sortedTs.length) return undefined;
             const minTs = sortedTs[0] - stepSec;
             const maxTs = sortedTs[sortedTs.length - 1];
-            const byBucket = new Map();
-            for (const item of releasesVec) {
+            const bucketOf = ts => {
+                if (!Number.isFinite(ts) || ts < minTs || ts > maxTs) return -1;
+                const idx = sortedTs.findIndex(t => ts <= t);
+                return idx < 0 ? sortedTs.length - 1 : idx;
+            };
+            const mark = (idx, text, position) => ({
+                xAxis: labels[idx],
+                name: text,
+                label: {
+                    formatter: text,
+                    position,
+                    color: pal.muted,
+                    fontSize: 10
+                }
+            });
+            const data = [];
+            const releasesByBucket = new Map();
+            for (const item of (Array.isArray(releasesVec) ? releasesVec : [])) {
                 const tag = item.metric?.tag;
                 const ts = Number(item.value?.[1]);
-                if (!tag || !Number.isFinite(ts) || ts < minTs || ts > maxTs) continue;
-                let idx = sortedTs.findIndex(t => ts <= t);
-                if (idx < 0) idx = sortedTs.length - 1;
-                if (!byBucket.has(idx)) byBucket.set(idx, []);
-                byBucket.get(idx).push({ tag, ts });
+                const idx = bucketOf(ts);
+                if (!tag || idx < 0) continue;
+                const releases = releasesByBucket.get(idx) || [];
+                releases.push({ tag, ts });
+                releasesByBucket.set(idx, releases);
             }
-            const data = [];
-            for (const [idx, items] of byBucket.entries()) {
-                items.sort((a, b) => a.ts - b.ts || a.tag.localeCompare(b.tag));
-                const seen = new Set();
-                const uniqueTags = [];
-                for (const it of items) {
-                    if (!seen.has(it.tag)) {
-                        seen.add(it.tag);
-                        uniqueTags.push(it.tag);
-                    }
-                }
-                const labelText = uniqueTags.join(', ');
-                data.push({
-                    xAxis: labels[idx],
-                    name: labelText,
-                    label: {
-                        formatter: labelText,
-                        position: 'insideEndTop',
-                        color: pal.muted,
-                        fontSize: 10
-                    }
-                });
+            for (const [idx, releases] of releasesByBucket) {
+                releases.sort((a, b) => a.ts - b.ts || a.tag.localeCompare(b.tag));
+                const tags = [...new Set(releases.map(r => r.tag))];
+                data.push(mark(idx, tags.join(', '), 'insideEndTop'));
+            }
+            const buildsByBucket = new Map();
+            for (const item of (Array.isArray(buildsVec) ? buildsVec : [])) {
+                const version = item.metric?.version;
+                const ts = Number(item.value?.[1]);
+                const idx = bucketOf(ts);
+                if (!version || idx < 0) continue;
+                const builds = buildsByBucket.get(idx) || [];
+                builds.push({ version, ts });
+                buildsByBucket.set(idx, builds);
+            }
+            for (const [idx, builds] of buildsByBucket) {
+                builds.sort((a, b) => a.ts - b.ts || a.version.localeCompare(b.version));
+                const oldest = builds[0].version.substring(0, 8);
+                data.push(mark(idx, builds.length > 1 ? `${oldest} (+${builds.length - 1})` : oldest, 'insideStartTop'));
             }
             if (!data.length) return undefined;
             return {
@@ -5327,6 +5345,7 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
             const queries = [
                 { id: 'bf', query: 'sashiko_stats_backfill_complete' },
                 { id: 'releases', query: 'sashiko_project_release_timestamp_seconds' },
+                { id: 'builds', query: 'sashiko_build_first_review_timestamp_seconds' },
                 { id: 'subPsAll', query: `sum by (subsystem) (increase(sashiko_subsystem_patchsets_total[${dur}]))`, time: endStr },
                 { id: 'subPatchesAll', query: `sum by (subsystem) (increase(sashiko_subsystem_patches_total[${dur}]))`, time: endStr },
                 { id: 'subFindingsAll', query: `sum by (subsystem, severity) (increase(sashiko_subsystem_findings_total[${dur}]))`, time: endStr },
@@ -5532,7 +5551,7 @@ ${escapeHtml((data.body || '(no body)').replace(/\n+$/, ''), true, false)}${data
             container.innerHTML = html;
 
             const pal = getStatsPalette();
-            const relMark = buildReleaseMarkLine(r.releases, axis.sorted, axis.labels, stepWeek, pal);
+            const relMark = buildReleaseMarkLine(r.releases, axis.sorted, axis.labels, stepWeek, pal, r.builds);
 
             const volSeries = selectedSub
                 ? [{ name: 'Patchsets', type: 'bar', itemStyle: { color: pal.pending }, data: seriesIntsAt(r.rngPsVer[0], axis.sorted) }]
