@@ -1844,6 +1844,28 @@ impl Database {
         }))
     }
 
+    /// The Sashiko builds that reviewed something, each with the time of its
+    /// first review, oldest first. A build is named by the `prompts_hash` its
+    /// reviews carry.
+    pub async fn get_sashiko_build_first_reviews(&self) -> Result<Vec<(String, i64)>> {
+        let mut rows = self
+            .read_conn()
+            .query(
+                "SELECT prompts_hash, MIN(created_at) AS first_review
+                 FROM reviews
+                 WHERE prompts_hash IS NOT NULL AND prompts_hash != ''
+                 GROUP BY prompts_hash
+                 ORDER BY first_review, prompts_hash",
+                (),
+            )
+            .await?;
+        let mut builds = Vec::new();
+        while let Some(row) = rows.next().await? {
+            builds.push((row.get::<String>(0)?, row.get::<i64>(1)?));
+        }
+        Ok(builds)
+    }
+
     /// Reads `BugAccess`-enforced per-subsystem bug summaries in O(1) from
     /// `stats_bug_subsystem_facets` without joining `bugs`.
     ///
