@@ -219,7 +219,7 @@ sashiko [--project <PROJECT>] benchmark [OPTIONS] <FILE>
 | `--project <PROJECT>` | Project profile to benchmark (`linux` default, `gcc`, `sashiko`, `qemu`, `zephyr`). |
 | `<FILE>` / `-f, --file <FILE>` | Path to the benchmark JSON file (required). |
 | `-r, --repo <PATH_OR_URL>` | Repository to fetch benchmark commits from. Defaults to `git.repository_path` from the settings file, which is the tree reviews apply patches against. |
-| `--db <PATH>` | Explicit SQLite database path to create or re-analyze. |
+| `--db <PATH>` | Explicit SQLite database path to create, continue or re-analyze. Its directory holds the run's worktrees, results and response cache. |
 | `--output-dir <DIR>` | Base directory for benchmark runs (default: `benchmarks/runs`). |
 | `--analyze-only` | Skip ingestion and reviews; re-evaluate an existing benchmark database. |
 | `--concurrency <N>` | Override review and judge concurrency. |
@@ -255,6 +255,13 @@ benchmarks/runs/<YYYYMMDD-HHMMSS>_<sashiko-sha>_<suite-name>/
 - **`summary.md`**: Human-readable Markdown report with tables for detection
   accuracy, miss diagnosis, precision/noise, stage attribution, resource
   distributions, and per-entry verdicts.
+
+With `--db <PATH>`, the database's directory is the run directory instead. A
+later run or re-analysis there does not overwrite earlier results: it writes
+`results-2.json` and `summary-2.md`, then `-3`, and so on. Runs that give
+different databases in one directory share its `response_cache.db`, so with
+`[ai] response_cache` enabled a rerun replays every answer whose request has
+not changed.
 
 ## Re-evaluating existing results
 

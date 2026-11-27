@@ -1052,19 +1052,28 @@ pub fn prepare_benchmark_run_paths(
     }
 
     let run_id = format!("{timestamp_tag}_{sashiko_sha}_{suite}");
-    let run_dir = runs_root.join(&run_id);
+    // A given database is the run's directory: its worktrees, results and the
+    // response cache beside it all go there, so a run continued on that
+    // database finds what the earlier one left.
+    let (run_dir, db_path) = match explicit_db {
+        Some(path) => (
+            path.parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+                .to_path_buf(),
+            path.to_path_buf(),
+        ),
+        None => {
+            let run_dir = runs_root.join(&run_id);
+            let db_path = run_dir.join(format!("sashiko-{timestamp_tag}-{sashiko_sha}.db"));
+            (run_dir, db_path)
+        }
+    };
     std::fs::create_dir_all(&run_dir)
         .with_context(|| format!("Failed to create benchmark run directory {:?}", run_dir))?;
 
-    let db_filename = format!("sashiko-{timestamp_tag}-{sashiko_sha}.db");
-    let db_path = match explicit_db {
-        Some(path) => path.to_path_buf(),
-        None => run_dir.join(db_filename),
-    };
-
     let worktree_dir = run_dir.join("worktrees");
-    let results_json_path = run_dir.join("results.json");
-    let summary_md_path = run_dir.join("summary.md");
+    let (results_json_path, summary_md_path) = unused_result_paths(&run_dir);
 
     Ok(BenchmarkRunPaths {
         run_id,
@@ -1074,6 +1083,27 @@ pub fn prepare_benchmark_run_paths(
         results_json_path,
         summary_md_path,
     })
+}
+
+/// The results and summary files for a run in `run_dir`: `results.json` and
+/// `summary.md`, or `results-<n>.json` and `summary-<n>.md` with the lowest
+/// `n` from 2 that neither file has taken, so that every run and every
+/// re-analysis in one directory keeps its own.
+fn unused_result_paths(run_dir: &Path) -> (PathBuf, PathBuf) {
+    let named = |suffix: &str| {
+        (
+            run_dir.join(format!("results{suffix}.json")),
+            run_dir.join(format!("summary{suffix}.md")),
+        )
+    };
+    let (results, summary) = named("");
+    if !results.exists() && !summary.exists() {
+        return (results, summary);
+    }
+    (2..)
+        .map(|n| named(&format!("-{n}")))
+        .find(|(results, summary)| !results.exists() && !summary.exists())
+        .expect("an unbounded counter finds a free name")
 }
 
 fn find_latest_run_for_suite(runs_root: &Path, suite: &str) -> Result<Option<BenchmarkRunPaths>> {
@@ -1112,11 +1142,12 @@ fn find_latest_run_for_suite(runs_root: &Path, suite: &str) -> Result<Option<Ben
                 .and_then(|n| n.to_str())
                 .unwrap_or("existing")
                 .to_string();
+            let (results_json_path, summary_md_path) = unused_result_paths(&dir);
             return Ok(Some(BenchmarkRunPaths {
                 run_id,
                 worktree_dir: dir.join("worktrees"),
-                results_json_path: dir.join("results.json"),
-                summary_md_path: dir.join("summary.md"),
+                results_json_path,
+                summary_md_path,
                 run_dir: dir,
                 db_path,
             }));
@@ -4587,6 +4618,55 @@ mod tests {
             missing_err
                 .to_string()
                 .contains("No existing benchmark database found")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_prepare_benchmark_run_paths_keeps_a_given_database_run_together() -> Result<()> {
+        let temp = tempdir()?;
+        let db_path = temp.path().join("earlier").join("sashiko.db");
+        let paths = prepare_benchmark_run_paths(
+            temp.path(),
+            Path::new("projects/linux/benchmarks/benchmark_tiny.json"),
+            "20261019-153000",
+            "715294a276ef",
+            Some(&db_path),
+            None,
+            false,
+        )?;
+
+        let dir = temp.path().join("earlier");
+        assert!(dir.is_dir());
+        assert_eq!(paths.db_path, db_path);
+        assert_eq!(paths.run_dir, dir);
+        assert_eq!(paths.worktree_dir, dir.join("worktrees"));
+        assert_eq!(paths.results_json_path, dir.join("results.json"));
+        assert_eq!(paths.summary_md_path, dir.join("summary.md"));
+        assert!(!temp.path().join("benchmarks").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn test_unused_result_paths_counts_past_earlier_results() -> Result<()> {
+        let dir = tempdir()?;
+        let dir = dir.path();
+        assert_eq!(
+            unused_result_paths(dir),
+            (dir.join("results.json"), dir.join("summary.md"))
+        );
+
+        std::fs::write(dir.join("results.json"), b"{}")?;
+        assert_eq!(
+            unused_result_paths(dir),
+            (dir.join("results-2.json"), dir.join("summary-2.md"))
+        );
+
+        // A summary alone still takes its number.
+        std::fs::write(dir.join("summary-2.md"), b"")?;
+        assert_eq!(
+            unused_result_paths(dir),
+            (dir.join("results-3.json"), dir.join("summary-3.md"))
         );
         Ok(())
     }

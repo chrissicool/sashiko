@@ -318,7 +318,8 @@ enum Commands {
         #[arg(short = 'r', long)]
         repo: Option<String>,
 
-        /// Explicit database path to create or re-analyze
+        /// Explicit database path to create, continue or re-analyze; its
+        /// directory holds the run's worktrees, results and response cache
         #[arg(long)]
         db: Option<PathBuf>,
 
