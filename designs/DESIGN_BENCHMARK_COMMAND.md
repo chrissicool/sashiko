@@ -27,7 +27,7 @@ sashiko benchmark [OPTIONS] <FILE>
 ### Arguments & Options
 - `<FILE>`: Path to the benchmark JSON file (e.g., `benchmarks/benchmark_tiny.json`). Also accepts `-f` / `--file <FILE>` for backwards compatibility.
 - `-r, --repo <REPO>`: Target Git repository path or URL for fetching missing benchmark commits (defaults to `settings.git.repository_path`, with remote fallback to `https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git`).
-- `--db <PATH>`: Explicit SQLite database path. When omitted, a fresh database is created inside the preserved run directory.
+- `--db <PATH>`: Explicit SQLite database path. Its directory is the run directory, holding the worktrees, results and the response cache beside the database. When omitted, a fresh database is created inside a new preserved run directory.
 - `--output-dir <DIR>`: Override the run artifact directory (default: `benchmarks/runs/<YYYYMMDD-HHMMSS>_<sashiko-sha>_<suite>/`).
 - `--analyze-only`: Skip patch ingestion and review execution; only run AI judge evaluation on existing review results in `--db` (or the latest run database for `<FILE>`).
 - `--concurrency <N>`: Override `review.concurrency` for both review execution and AI judge evaluation.
@@ -58,6 +58,7 @@ benchmarks/runs/<YYYYMMDD-HHMMSS>_<sashiko-sha>_<suite>/
   - `settings.database.url` is automatically pointed to `benchmarks/runs/<run_id>/sashiko-<YYYYMMDD-HHMMSS>-<sashiko-sha>.db`.
   - Temporary review worktrees are isolated under `benchmarks/runs/<run_id>/worktrees/` and cleaned up when the run finishes so concurrent benchmark runs never collide with a running daemon or with each other.
   - For convenience and backwards compatibility with existing scripts, `results.json` is also written to `benchmark_results.json` in the current working directory.
+  - With `--db <PATH>`, the database's directory is the run directory. Results never overwrite earlier ones there: a run that finds `results.json` or `summary.md` taken writes `results-<n>.json` and `summary-<n>.md` with the lowest free `n` from 2. The response cache sits beside the database, so runs on different databases in one directory share it.
 
 ---
 
