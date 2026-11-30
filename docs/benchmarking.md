@@ -45,6 +45,7 @@ cargo run --bin sashiko -- benchmark projects/linux/benchmarks/benchmark_tiny.js
 | `projects/linux/benchmarks/benchmark_versioned.json` | Multi-version LKML patchset stories (`v1..vN`) testing prior-feedback verification, reviewer attribution, and false-positive suppression. |
 | `projects/openbsd/benchmarks/benchmark_openbsd_kernel.json` | OpenBSD kernel regressions (10 entries). |
 | `projects/openbsd/benchmarks/benchmark_openbsd_userland.json` | OpenBSD userland regressions: daemons, libraries and commands (10 entries). |
+| `projects/openbsd/benchmarks/benchmark_openbsd_smoke.json` | OpenBSD regressions across the tree: kernel, daemons, commands, libraries, build and installer, including both sets above (100 entries). |
 
 ### GCC pilot (`projects/gcc/benchmarks/`, run with `--project gcc`)
 
