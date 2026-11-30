@@ -1,0 +1,602 @@
+[
+    {
+        "Commit": "0afa2cf964719f148d35952723d19141564d497d",
+        "Fixed-by": "6bb594b93bf9bbe9bfd849ce7a781904a73706f2",
+        "subsystem": "netinet",
+        "problem_description": "Use-after-free of the listening socket's inpcb in the TCP SYN cache. In syn_cache_get(), the resetandabort error path stores the listen inpcb in both listeninp and inp, so the in_pcbunref(inp) call frees the listen socket that is still referenced through listeninp."
+    },
+    {
+        "Commit": "bda32853b08c72fc3eb0808fd3758afa7c71d447",
+        "Fixed-by": "5e82fd317c62f2fe0a3712d829f93a9e1b4a6c16",
+        "subsystem": "uvm",
+        "problem_description": "Page queue lock recursion in uvn_get(). uvm_pagefree() now acquires uvm_pageqlock internally, but the error path in uvn_get() still wraps its uvm_pagefree() call in uvm_lock_pageq()/uvm_unlock_pageq(), so that path recurses on the lock and panics."
+    },
+    {
+        "Commit": "a03640071eda2d9adf187fa6803898c423b3c9f8",
+        "Fixed-by": "8a75dc3b44a7c0c730fab22b30858010a52f3116",
+        "subsystem": "netinet6",
+        "problem_description": "NULL pointer dereference in nd6_rtrequest(). Iterator entries linked on nd6_list by the lockless llinfo traversal have ln_rt == NULL; nd6_rtrequest() takes TAILQ_LAST(&nd6_list) and moves it to the head to advance the LRU without checking for one, so it dereferences a NULL route."
+    },
+    {
+        "Commit": "f9943f26ca81e6f8271c07f1c3f5030065bbc224",
+        "Fixed-by": "a92ae5daa1eb82f3f984635dcde106d5abb8d502",
+        "subsystem": "uvm",
+        "problem_description": "NULL pointer dereference in uvmpd_scan(). The page list iterator is inserted with TAILQ_INSERT_AFTER() using the result of TAILQ_FIRST() without checking it for NULL, so an empty page list makes the insertion dereference a NULL page."
+    },
+    {
+        "Commit": "80bc9799356e3b392a8b535a1a90ac7f86265c7d",
+        "Fixed-by": "2b6fc957b059e1ed091db7ed54ddd1824047927d",
+        "subsystem": "netinet",
+        "problem_description": "Lock recursion on if_maddrlock. in_addmulti() takes if_maddrlock and then calls igmp_joingroup(), igmp_sendpkt() and ip_output(), where in_hasmulti() takes the same lock again. mld6_sendpkt() recurses the same way for IPv6."
+    },
+    {
+        "Commit": "a5fb7f13442052d928a95e677940ddf915c54239",
+        "Fixed-by": "e4fc39123b5141504465ee3bde4ef6592160d7a6",
+        "subsystem": "kern",
+        "problem_description": "Kernel and userland layouts of the shared memory segment descriptor mixed up in sys_shmctl(). The commit retypes shmsegs to struct shmid_ds_kern, whose shm_nattch is uint64_t, and also retypes the local shmbuf, which is still copied in from and out to the caller's struct shmid_ds with sizeof(shmbuf). IPC_STAT therefore copies out the larger kernel layout with shifted fields, writing past the end of the caller's buffer, and IPC_SET reads past the end of it."
+    },
+    {
+        "Commit": "0747e3d20bf138958765ed50a0a2854bbcb6704f",
+        "Fixed-by": "4112720b9484adea19b5d2c5525b08be6066bf95",
+        "subsystem": "kern",
+        "problem_description": "Use-after-free of the target process in filt_procattach(). The commit marks the EVFILT_PROC filter MP-safe and protects the per-process knote list with the new kqueue_ps_list_lock rwlock instead of the kernel lock. filt_procattach() looks up the process with prfind() and checks PS_EXITING, but then takes kqueue_ps_list_lock, which can sleep, without holding a reference on the process. While it sleeps the process can run exit1() and be freed, and filt_procattach() then inserts the knote into the freed process's ps_klist and stores the dangling pointer in kn->kn_ptr.p_process."
+    },
+    {
+        "Commit": "f6224b7ed9ffc9f40fb891d5fa53361adfdeb99d",
+        "Fixed-by": "df56bb94aea0d6e121ffe707870d5dfb0657f1cf",
+        "subsystem": "net",
+        "problem_description": "Kernel stack information leak through SIOCGIFDATA. The commit changes if_getdata() from copying the whole struct if_data (*data = ifp->if_data) to assigning its members one by one. The callers pass an uninitialized struct if_data on the kernel stack and copy it out to userland, so the 4 bytes of padding between ifi_capabilities and ifi_lastchange (on architectures where struct timeval is 8-byte aligned) are never written and leaks stale kernel stack contents to any user that issues SIOCGIFDATA."
+    },
+    {
+        "Commit": "d1d2d0149e8d1bcbf850c86c17b6f28a14b8b4a7",
+        "Fixed-by": "41b240397b6e6d2a48046ac7b8ac5f6fedc29643",
+        "subsystem": "kern",
+        "problem_description": "Infinite loop in unveil_find_cover(). The commit turns the 'if (vp != root && (vp->v_flag & VROOT))' step that ascends to a filesystem's covered vnode into a while loop. The loop sets vp to vp->v_mount->mnt_vnodecovered, or leaves vp unchanged when that is NULL, which is the case for the system root vnode. In a chrooted process, root is the chroot directory, so when the upward walk reaches rootvnode (a vnode outside the chroot, e.g. a directory reference kept from before chroot) vp stays equal to rootvnode, never equals root and keeps VROOT, and the kernel spins forever in the loop."
+    },
+    {
+        "Commit": "0e6436ede63d0b2b0d20985927c7f42ddcbaea8f",
+        "Fixed-by": "01d04b3e8a99c1fdeeed457acd3730c567c8be56",
+        "subsystem": "virtio",
+        "problem_description": "The commit adds virtio_pci_setup_intrs(), which programs each virtqueue's MSI-X vector with 'for (i = 0; i <= vsc->sc_nvqs; i++)', reading vsc->sc_vqs[i].vq_intr_vec and calling virtio_pci_set_msix_queue_vector(sc, i, vec). sc_vqs has sc_nvqs entries, so the last iteration reads past the end of the array and selects a non-existent queue index on the device, writing a garbage vector to it. This runs at attach and on every virtio_reinit_start()."
+    },
+    {
+        "Commit": "ebfb03220bccb7445fdf5aa866e0b52e53c4037b",
+        "Fixed-by": "76ed904538b7966e735c4736a6e2cf7222ad67cf",
+        "subsystem": "httpd",
+        "problem_description": "NULL pointer dereference of errstr in server_fcgi(). The commit makes server_fcgi() set clt->clt_fcgi_error to \"\" around its direct call to server_read_httpcontent(), so that server_close() only records its message, and afterwards reads errstr = clt->clt_fcgi_error, resets the field to NULL and tests errstr[0]. server_read_httpcontent() can re-enter server_fcgi() for the same client: for a chunked request body it calls bev->readcb, server_read_httpchunks(), which after the last chunk switches to server_read_http() and parses a pipelined request through server_response() and server_file() into server_fcgi(). If that nested request also has a body, the inner server_fcgi() returns with clt_fcgi_error reset to NULL, and the outer one then dereferences a NULL errstr."
+    },
+    {
+        "Commit": "4d951e9375c9e68d1aed559bb61502fa0cca5b7a",
+        "Fixed-by": "111e0f2c1ef30bf25ee5a15c0939396c0bbad946",
+        "subsystem": "patch",
+        "problem_description": "Directory of the file to patch not unveiled in patch(1) main(). When the original file is named on the command line (filearg[0]), the commit unveils only that file itself with \"rwc\", besides \".\", tmpdir, outname, the patch file and rejname. With the default backup type, move_file() first calls backup_file(), which renames the original to a backup name such as file.orig in the same directory, before renaming TMPOUTNAME over the original. For a file outside the current directory tree, e.g. patch ../dir/file < diff, that directory is not unveiled, so the backup rename fails, move_file() reports \"Can't backup\" and the patched result is left in the temporary file under tmpdir instead of replacing the original."
+    },
+    {
+        "Commit": "8e9f5ebb9b62c58c190742e4234b17615eb4069a",
+        "Fixed-by": "b2087b6f6f2dcebb3bd6859cec8579fec62b3ceb",
+        "subsystem": "libc",
+        "problem_description": "Numeric IPv6 host strings rejected in getaddrinfo_async_run(). The commit moves the hnok_lenient() check on as->as.ai.hostname from after the numeric-address attempt to before the localhost and numeric-address handling, applied whenever AI_NUMERICHOST is not set. hnok_lenient() accepts only letters, digits, '.', '-' and '_', so a literal such as \"::1\" or a scoped \"fe80::1%em0\" now fails with EAI_FAIL before _asr_sockaddr_from_str() gets to parse it, and getaddrinfo() without AI_NUMERICHOST can no longer resolve IPv6 address literals."
+    },
+    {
+        "Commit": "a20706c9233fb814661b00173514cc66ca984f8e",
+        "Fixed-by": "0b58cb83b5f02b4885d36d371f1b7e017d3cb5e1",
+        "subsystem": "libc",
+        "problem_description": "Out-of-bounds read and missed \"..\" components for relative TZ names in tzpath_ok(). The new loop is preceded by name += sizeof(TZDIR) - 1, which is only meaningful for absolute names that passed the TZDIR prefix check but is applied to relative names as well. A relative name shorter than 19 characters, such as \"Europe/Berlin\", is scanned starting past its terminating NUL, and a longer one has its first 19 characters skipped, so \"/../\" in that part goes undetected. The loop also only matches \"..\" preceded by '/', so a relative name starting with \"../\", which the replaced strstr(name, \"../\") check rejected, would pass even at the correct offset."
+    },
+    {
+        "Commit": "c2ff6de80348ed0a3544eae49a6fb4f81ec30ed0",
+        "Fixed-by": "e04478398b198d24f1332ebb21453ae4493f88fa",
+        "subsystem": "ssh",
+        "problem_description": "Invalid free() of an interior pointer in match_cfg_line() in ssh's readconf.c. The commit makes the loop work on attrib = xstrdup(oattrib), so that the criteria=argument form can be split in place, and frees attrib at the end of each iteration and at out. For a negated criterion such as \"!host\", attrib is still advanced past the '!' with attrib++, so free(attrib) is passed a pointer one byte into the allocation, and any ssh_config with a negated Match criterion makes ssh abort in free(). The sshd counterpart in servconf.c gets the same xstrdup()/free() change but has no '!' negation, so it is not affected."
+    },
+    {
+        "Commit": "85baac77515140239632c5e733ba5c896915fadc",
+        "Fixed-by": "55b7e178aeac90d5e8eab5ea9e9d8c93714b8610",
+        "subsystem": "pfctl",
+        "problem_description": "DIOCGETLIMIT on a failed /dev/pf open in pfctl main(). In the -n (PF_OPT_NOACTION) branch, opening /dev/pf read-only is allowed to fail so that pfctl can still parse and check a ruleset with dev == -1, but the commit calls pfctl_read_limits(dev) there regardless of whether open() succeeded. pfctl_read_limits() issues DIOCGETLIMIT on descriptor -1 and exits with err(1, \"DIOCGETLIMIT\"), so a syntax check such as pfctl -nf /etc/pf.conf now fails whenever /dev/pf cannot be opened, e.g. for a non-root user, since /dev/pf is mode 0600."
+    },
+    {
+        "Commit": "5c389b79544373bccfce668b646e62e7ba9802a3",
+        "Fixed-by": "6a16e2b38b4c2329e78053486be431a1ce8bddf5",
+        "subsystem": "libtls",
+        "problem_description": "Legacy TLS version keywords and constants aliased to TLSv1.2. The commit redefines TLS_PROTOCOL_TLSv1_0 and TLS_PROTOCOL_TLSv1_1 to (1 << 3), the TLS_PROTOCOL_TLSv1_2 bit, and makes tls_config_parse_protocols() map \"tlsv1.0\" and \"tlsv1.1\" to TLS_PROTOCOL_TLSv1_2. A negation meant to exclude a legacy version therefore clears TLSv1.2: \"all:!tlsv1.0\" or \"!tlsv1.1\" leaves only TLSv1.3, and \"tlsv1.2:!tlsv1.1\" yields an empty protocol set without an error. Callers that mask out the TLS_PROTOCOL_TLSv1_0 or TLS_PROTOCOL_TLSv1_1 bits in tls_config_set_protocols() likewise disable TLSv1.2."
+    },
+    {
+        "Commit": "c1f8818c70b0a2dda195c4121f78004f13ef6c05",
+        "Fixed-by": "172a5cb9e97bbdbd24138e1da075cab9f863e85b",
+        "subsystem": "syslogd",
+        "problem_description": "Use-after-free of the TLS context after a loghost connection error in syslogd. The commit moves the reconnect timer out of the bufferevent's ev_write into the new f_un.f_forw.f_ev and replaces tcp_connect_retry() with loghost_retry(), which only arms f_ev; it drops the bufferevent_setfd(bufev, -1) call that removed the bufferevent's ev_read and ev_write events. tcp_errorcb() and the error path of tcp_connectcb() still tls_free() f_ctx and close f_file before calling loghost_retry(), so the bufferevent's read and write events stay registered for the closed descriptor. After a TLS connection error those events still point at the buffertls callbacks, which use the freed context through bt_ctx."
+    },
+    {
+        "Commit": "b8c7370936e707424d11478a3f40849131c4e6df",
+        "Fixed-by": "54735d0f432ffccae5e55a230c6f25f614a5dcc2",
+        "subsystem": "vmd",
+        "problem_description": "Over-strict Virtio 1.x queue layout check disables valid queues in virtio_update_qa(). For a device with VIRTIO_F_VERSION_1 negotiated, the commit requires queue_avail - queue_desc to equal sizeof(struct vring_desc) * qs and queue_used - queue_desc to equal VIRTQUEUE_ALIGN() of the end of the available ring, i.e. the legacy Virtio 0.9 layout with the used ring padded to VIRTIO_PAGE_SIZE, and otherwise sets vq_enabled to 0 and returns. A Virtio 1.x driver programs the descriptor, available and used area addresses independently and need not page-align the used ring, so guests that lay out their rings differently, such as Linux, have their queues silently disabled and their virtio devices stop working."
+    },
+    {
+        "Commit": "1ccd5a3a526ef621cabffc9d6ee7b6094215a612",
+        "Fixed-by": "ea1f4f05656a3a209ab5cd070f6ba43f06485af8",
+        "subsystem": "calendar",
+        "problem_description": "Missing pledge promises and exec unveils for calendar -a in main(). The commit replaces the \"tmppath\" promise of the doall pledge with unveil(\"/tmp\", \"rwc\") and unveil(\"/\", \"r\"), but the new pledge is \"stdio rpath fattr getpw id proc exec\" without the wpath and cpath its own message announces, so the tmpfile() call in opencal(), which creates a file in /tmp with mkstemp(), violates pledge and kills the per-user child. No path is unveiled with \"x\" either, so the execl() of _PATH_CPP in opencal() and of _PATH_SENDMAIL in closecal() fail, and calendar -a can neither preprocess calendar files nor send the reminder mail."
+    },
+    {
+        "Commit": "3d611ba443d95431c04ed3c0d5fbcd0ff47005b0",
+        "Fixed-by": "d618cc99d763265495b18c5530371ae48d1f51c4",
+        "subsystem": "net",
+        "problem_description": "if_linkstate() is changed to suppress route messages while the kernel is panicking, but the condition is inverted: `if (panicstr != NULL) { rtm_ifchg(ifp); rt_if_track(ifp); }`. Route messages are now sent only when the system is panicking and are never sent in normal operation, so routing sockets and route-tracking (rt_if_track) no longer see link state changes. During a panic the code still runs the path the commit meant to avoid."
+    },
+    {
+        "Commit": "40192866049d58ca33971afdcb144fab8b38563c",
+        "Fixed-by": "d2084f835172ddcdd7edc962c98f9ee6e541fd5c",
+        "subsystem": "net",
+        "problem_description": "In rtm_output() the RTM_CHANGE case now calls `ifp = if_get(rt->rt_ifidx)` directly after the rtable_lookup() and the block that frees and NULLs a multipath route when no gateway was given, but before the `if (rt == NULL)` checks. When the destination has no route (rtable_lookup() returns NULL) or the multipath case set rt = NULL, rt->rt_ifidx dereferences a NULL pointer. Any process that can write to a routing socket can panic the kernel with an RTM_CHANGE for a nonexistent route; the gateway-based fallback lookup further down is also never reached."
+    },
+    {
+        "Commit": "b4470a7bf787a11ce971643e7df7f69db5a3d1ba",
+        "Fixed-by": "1c2f8232eb8695a7e60fd44ceb934094043abe97",
+        "subsystem": "pf",
+        "problem_description": "pf_insert_src_node() gains a kif argument and stores it in the previously unused pf_src_node kif field (`(*sn)->kif = kif`), and pf_map_addr_sticky() copies it back into rpool->kif for route-to when a sticky source node is reused. No reference is taken on the pfi_kif: there is no pfi_kif_ref() on insert and no pfi_kif_unref() in pf_remove_src_node(), although pfi_kif_unref() frees a kif once its rule, state and route counts drop to zero and its interface is gone. A source node can outlive the rule, table entry and states that held those references, so a later sticky-address lookup installs a freed kif into rpool->kif and route-to uses it (use-after-free)."
+    },
+    {
+        "Commit": "4cb186b8253a910ea9fce3f89a177045d4eefc79",
+        "Fixed-by": "511c53b1292838559a33b3d8e51ffa1f0e25a599",
+        "subsystem": "pf",
+        "problem_description": "The commit factors the least-states counter update into pf_map_addr_states_increase() and also calls it from pf_map_addr_sticky() for sticky addresses. In pf_map_addr_sticky() the call passes naddr before `pf_addrcpy(naddr, cached, af)` has stored the cached sticky address in it, so the state count is increased for whatever address naddr held on entry rather than for the address actually used, skewing least-states balancing. In addition, the helper returns 1 when pfr_states_increase() fails, while both callers (pf_map_addr_sticky() and pf_map_addr()) test for `== -1`, so the failure is silently ignored where the old inline code made pf_map_addr() return 1."
+    },
+    {
+        "Commit": "b554ebfc5ef68dbcbabda317521525d69f01b5e5",
+        "Fixed-by": "7a6f620d5765e09bf4cf4021fcf74ab181060be9",
+        "subsystem": "pf",
+        "problem_description": "This backout of NET_LOCK() in pf restores the pf_consistency_lock handling. In pf_purge_expired_src_nodes(int waslocked), the rewritten expiry branch now only takes the consistency write lock when it finds a source node with no states whose expiry time has passed, and the pf_remove_src_node(cur) call that the branch had before is dropped. Expired source-tracking nodes are therefore never removed from tree_src_tracking or freed, so they accumulate until source-node limits or pool memory are exhausted."
+    },
+    {
+        "Commit": "b50d0c1cf040666aed872208cd6f6ba609197b11",
+        "Fixed-by": "ab6f3f1658d987621dbca8137c4b8adcfecb3014",
+        "subsystem": "bpf",
+        "problem_description": "The commit removes the descriptor reference counting from bpf(4) (bpf_get()/bpf_put() and bd_ref) and makes bpfclose() call taskq_barrier(systq) and then smr_call(bpf_d_smr) to free the struct bpf_d. bpfread() (which can sleep), bpfwrite(), bpfioctl(), bpf_detachd() (which drops bd_mtx around ifpromisc()), bpfkqfilter()/filt_bpfrdetach() and the bpf_wakeup() task no longer hold a reference while using the descriptor. bpfclose() can run while another thread is inside one of these, notably when the interface is destroyed (bpfsdetach() -> vdevgone() -> VOP_REVOKE() -> bpfclose()) while a process reads from or issues ioctls on the bpf descriptor. The descriptor is then freed or unlinked from bpf_d_list under the concurrent user, leading to a use after free or NULL dereference and a kernel panic."
+    },
+    {
+        "Commit": "18daf6c0a930925e176c39abedbdcc33edb0f7c5",
+        "Fixed-by": "8cc342303f91667c147f040fa665ccf3f912c9cd",
+        "subsystem": "carp",
+        "problem_description": "The commit adds carp_transmit(), which sends packets directly to the parent interface instead of going through carp's ifq. After tapping bpf it does 'if (bpf_mtap_ether(if_bpf, m, BPF_DIRECTION_OUT)) m_freem(m);' but does not return, so the code that follows rewrites the Ethernet source address in the freed mbuf (balancing modes) and passes it to if_enqueue(ifp0, m). When a bpf filter on the carp interface asks for the packet to be dropped, the mbuf is used after being freed and freed twice, corrupting kernel memory."
+    },
+    {
+        "Commit": "e49f26072736afaa0d375a3f7346557ffb406a19",
+        "Fixed-by": "573f7b81039ccd0bb876991341b84ec270eb67ec",
+        "subsystem": "uvm",
+        "problem_description": "uvn_detach() previously held KERNEL_LOCK() around the 'uobj->uo_refs--; if (uobj->uo_refs) return;' sequence; the change takes KERNEL_LOCK() only after that test, so the decrement is protected by vmobjlock alone. uvm_vnp_sync() in the same file takes a reference with 'if (uvn->u_obj.uo_refs == 0) vref(vp); uvn->u_obj.uo_refs++;' while holding only the kernel lock, not vmobjlock, and munmap(2) (a NOLOCK system call) reaches uvn_detach() through uvm_unmap_detach() without the kernel lock. A concurrent sync and detach can therefore lose an update of the non-atomic uo_refs, leaving the count too low (the uvn and its vnode reference are torn down while still mapped, a use after free) or too high (a leaked vnode reference)."
+    },
+    {
+        "Commit": "13095e6dd0735888515c168c112f29db29ff12a2",
+        "Fixed-by": "4ab8b759f72eb3ad9844a8a2e6e63d176484b08e",
+        "subsystem": "kern",
+        "problem_description": "single_thread_set() now takes SCHED_LOCK(s) at the top of each TAILQ_FOREACH iteration over pr->ps_threads and releases it with SCHED_UNLOCK(s) at the bottom of the loop body, instead of once around the whole loop. The early 'if (q->p_flag & P_WEXIT) { ... continue; }' branch skips the SCHED_UNLOCK, so for every exiting sibling thread one acquisition of the recursive sched_lock (__mp_lock) is leaked and the saved spl in s is overwritten by the next SCHED_LOCK. After the call the thread still holds sched_lock at raised IPL, so other CPUs spin on it and the system hangs or trips lock assertions. Any exit/suspend/unwind single-threading of a multithreaded process that has a thread already in exit triggers it."
+    },
+    {
+        "Commit": "43f6ed69e8dcdbcd84de2a1f1ccb5942696a03b3",
+        "Fixed-by": "c255b5a5ef16048b59539ac7e0b8d3eb3153c98d",
+        "subsystem": "kern",
+        "problem_description": "In doaccept(), the commit removes 'fp->f_data = so;' from before soaccept() and re-adds it only inside the success branch. If soaccept() or copyaddrout() fails (connection aborted early, or an invalid user buffer), the error path runs closef(fp, p) with fp->f_data still NULL, so soo_close() never calls soclose() on the dequeued socket. The socket (already removed from the listen queue by soqremque) is leaked on every such failure."
+    },
+    {
+        "Commit": "23aa010cd77dd00608b1f5f6206ab224600d3c86",
+        "Fixed-by": "2693b9a5a16d48c2fe67fc4886f35938f13c77c4",
+        "subsystem": "kern",
+        "problem_description": "In pledge_namei(), under case SYS_open, a PLEDGE_RPATH lookup of a path starting with /usr/share/zoneinfo/ is granted BYPASSUNVEIL and an immediate return (0) unless the path contains a '..' component. Paths are no longer canonicalised at this point, so this scan is the only guard. The commit rewrites the scan as a pointer loop and replaces 'goto out' (which skipped to the final 'ni->ni_pledge & ~pledge' check) with 'break', which only leaves the for loop and falls straight into 'ni->ni_cnd.cn_flags |= BYPASSUNVEIL; return (0);'. Any pledged process can therefore open(2) for reading a path like /usr/share/zoneinfo/../../../etc/master.passwd, bypassing both its unveil(2) restrictions and the missing \"rpath\" promise."
+    },
+    {
+        "Commit": "a13048d8f4539e63d23a77a5d72f5c4cb92ca928",
+        "Fixed-by": "7d583815d8c73d283972ae48ffde98a1546e2a8b",
+        "subsystem": "kern",
+        "problem_description": "sys_fchflags() gains a check for UF_PLEDGEOPEN descriptors, but on rejection it calls vput(vp) and returns EPERM. At that point the vnode is neither locked nor referenced by the function (it only came from getvnode(), which holds a file reference), so vput() unlocks a vnode that is not locked and drops a vnode reference it does not own, while the file reference taken by getvnode() is never released with FRELE(). A process can trigger a vnode refcount underflow or an unlock assertion, and leaks file references."
+    },
+    {
+        "Commit": "452256cb16b977d82c200c63b51c92ba101a3b2e",
+        "Fixed-by": "39bdc87febc31206cffc66f0e7909c7cd8586051",
+        "subsystem": "kern",
+        "problem_description": "In exit1(), when the exiting process 'pr' walks its traced children, the commit changes the condition so process_untrace(qr) is always called and the SIGKILL is skipped only for exiting tracees. The new test is written as '(pr->ps_flags & PS_EXITING) == 0', but pr is the exiting parent and always has PS_EXITING set, whereas the child's flags are in qr. The SIGKILL (ptsignal to ps_single or prsignal) is therefore never sent to traced children, which stay stopped forever."
+    },
+    {
+        "Commit": "003533bf0926d96714c78f5d18235ab424aeb529",
+        "Fixed-by": "c37ebb0f2d42c8d3dcd63e58253f5c9e8bd32c0c",
+        "subsystem": "uvm",
+        "problem_description": "To stop counting PROT_NONE pages against RLIMIT_DATA, sys_mmap() now skips the RLIMIT_DATA check for anonymous mappings when prot == PROT_NONE, and uvm_map()/uvm_mapanon() no longer add such mappings to vm_dused; they are only counted when uvm_map_protect() makes them accessible. The skipped check also applies to MAP_SHARED anonymous mappings, for which uvm_mmapanon() sets UVM_FLAG_OVERLAY so that an amap sized to the whole mapping is allocated immediately with amap_alloc(). An unprivileged process can therefore create arbitrarily large PROT_NONE MAP_SHARED|MAP_ANON mappings and make the kernel allocate amap memory without any data-size limit, exhausting kernel memory."
+    },
+    {
+        "Commit": "693917bea19207a25407038ebdeebe8c3bb78a71",
+        "Fixed-by": "1a9c982fbb016795d666cd39e690f87348462452",
+        "subsystem": "uvm",
+        "problem_description": "In uvm_swap_dropcluster(), the reworked success path marks every page of a successfully written swap cluster PG_RELEASED and unconditionally does 'freed++; swpgonly++', later added to uvmexp.pdfreed and uvmexp.swpgonly. For an anon page whose anon was freed while the page was busy (anon_disposed, from PG_RELEASED being set on entry), the code below calls uvm_anon_release(), which frees the page and drops the swap slot without decrementing swpgonly, so no swap-only page remains. Each such page still raises uvmexp.swpgonly, which drifts upward until uvm_swapisfull() wrongly reports swap as full or its KASSERT(swpgonly <= swpages) panics a DIAGNOSTIC kernel."
+    },
+    {
+        "Commit": "030b1db3e5a66f895a3c02407632241b7f8bdf1a",
+        "Fixed-by": "e592fac380bcfa55aa6c2b6ce25793b96fb2d06c",
+        "subsystem": "mfii",
+        "problem_description": "In mfii.c the commit adds MFII_MAX_LD (240) and replaces MFI_MAX_LD (64) with it throughout, including the bound of mlm_tgtid_to_ld[2 * MFII_MAX_LD] in struct mfii_ld_map. That __packed struct is not a driver table but the layout of the firmware's reply to the LD map management command read in mfii_dev_handles_update(), so growing the array shifts mlm_pd_timeout, mlm_am[] and mlm_dev_handle[] by 352 bytes. The driver then reads the physical-disk device handles and pd timeout from the wrong offsets, so non-RAID (JBOD/passthrough) disks can no longer be addressed."
+    },
+    {
+        "Commit": "f6fab45d8293b2d8052ea1356b4b9fa4f042aa51",
+        "Fixed-by": "54d482279aa5725182bc150d93d029a99b1ba116",
+        "subsystem": "dwc2",
+        "problem_description": "The commit moves URB allocation from dwc2_allocx() to dwc2_device_start(), which now calls dwc2_hcd_urb_alloc(sc->sc_hsotg, xfer->nframes, M_NOWAIT) on every transfer start and stores the result in dxfer->urb, overwriting any previous pointer. The only free remains in dwc2_freex(), which releases just the URB currently in dxfer->urb (sized by the xfer's current nframes). An xfer that is started more than once before being freed, as USB drivers do routinely with repeated or resubmitted transfers, leaks one URB per start, so kernel memory leaks steadily during USB use on dwc2 controllers."
+    },
+    {
+        "Commit": "9c7e455c61a2b678a80af406eec3e377347511b9",
+        "Fixed-by": "33e6a4018f871f9d7d5eec400c87543988ec4a97",
+        "subsystem": "bwfm",
+        "problem_description": "bwfm_attach() is changed to iterate over the firmware's band list with 'for (i = 1; i <= nbands && i < nitems(bandlist); i++)', and each switch case initializes its channels with an inner loop that reuses the same variable: 'for (i = 0; i < nitems(bwfm_2ghz_channels); i++)' (likewise for 5 GHz). After the first band's inner loop, i equals the size of that channel table, which exceeds nitems(bandlist) (3), so the outer loop exits. On a dual-band chip only the first reported band gets its channels and rates set up; the other band is unusable."
+    },
+    {
+        "Commit": "15f4fe8aa56d9fe749bcb4a9160334c7bec7317e",
+        "Fixed-by": "781cb616b72df06eb9a806626801adbf0fbd16ff",
+        "subsystem": "em",
+        "problem_description": "To keep descriptor rings across suspend, em_free_receive_structures() gains a softonly argument and its per-slot loop is reshuffled: 'pkt->pkt_m = NULL' moves out of the first 'if (pkt->pkt_m != NULL)' block (unload, m_freem) into a second 'if (pkt->pkt_m != NULL)' block, which now also guards bus_dmamap_destroy(sc->sc_dmat, pkt->pkt_map), previously unconditional. Receive slots that hold no mbuf at stop time therefore never have their DMA map destroyed, while em_allocate_receive_structures() creates a new map for every slot on the next init. Each em_stop()/init cycle (ifconfig down/up, reset, suspend/resume) leaks bus_dma maps for every empty RX slot."
+    },
+    {
+        "Commit": "8db7cce259209cb9ea0e9154d8dea78b82654e5a",
+        "Fixed-by": "2e5e6558e4b6e7055068234be7d9eb8f1e886fd3",
+        "subsystem": "softraid",
+        "problem_description": "The commit moves volume sector size detection into sr_meta_init() and removes the per-discipline chunk rescans. In sr_concat_create() it deletes the whole chunk loop, including the part that sets sd->sd_meta->ssdi.ssd_size to the sum of every chunk's src_size, not only the secsize computation. Nothing else sets ssd_size for a concat volume, so it keeps the zero from the M_ZERO metadata allocation, and every newly created concat volume has a size of zero sectors and is unusable."
+    },
+    {
+        "Commit": "b1cdcaf5fd63ff98193f7cf1fb74fdf4692e4d28",
+        "Fixed-by": "902e12ab0e9f4af4e1aa2690e19c8dfaddda40f0",
+        "subsystem": "amd64",
+        "problem_description": "The commit makes faults of the xrstor instruction in xrstor_user() (reached from fpudna() with user-controlled xstate) recoverable: trap() handles a kernel-mode T_PROTFLT with tf_rip == xrstor_fault by calling fpusave_proc() and jumping to the user_trap label. The user_trap code builds the SIGBUS siginfo with sv.sival_ptr = (void *)frame->tf_rip. In this path frame->tf_rip is the kernel address of xrstor_fault, so the kernel text address is delivered to the user process in si_addr (visible to a signal handler or in a core dump)."
+    },
+    {
+        "Commit": "d5a984e5ffbed41e56832b99c96a9ef19fad454b",
+        "Fixed-by": "46c0d5d12ecd7808a3eddef011c06e241054e295",
+        "subsystem": "amd64",
+        "problem_description": "The new SEV bounce-buffer code in _bus_dmamap_load_buffer() checks 'map->_dm_nused + 1 >= map->_dm_npages' before taking a bounce page. This is off by one: it returns ENOMEM when exactly one bounce page is still free. The code also increments the per-map counter map->_dm_nused directly while it walks the buffer, and only _bus_dmamap_unload() resets it. When a load fails part way (mbuf chain, ENOMEM), the pages counted so far stay counted and are never returned. Maps then run out of bounce buffers prematurely, and in an SEV guest device transmits (e.g. vio(4)) fail or hang."
+    },
+    {
+        "Commit": "159e7744ccd737420b7004ccc2efba3b454a18cf",
+        "Fixed-by": "79109fa9196578eee46dc267b2e23ecab7a145cd",
+        "subsystem": "arm64",
+        "problem_description": "mainbus_attach() on arm64 replaces the two explicit scan passes (sc_early = 1, then sc_early = 0) with 'for (sc->sc_early = 2; sc->sc_early >= 0; sc->sc_early--)'. When the loop exits, sc->sc_early is -1, not 0. mainbus_attach_framebuffer() runs next and attaches the /chosen children through mainbus_attach_node() with the default mainbus_match_status(), which only calls a driver's match function when cf->cf_loc[0] == sc->sc_early. No driver has locator -1, so the framebuffer (e.g. simplefb) under /chosen never attaches (and such nodes would also be treated as early attaches without a print function)."
+    },
+    {
+        "Commit": "db92797203566bd6a7553c25bc8268483abd74da",
+        "Fixed-by": "3b1a37cb83ce5be75c96a136324d97cfeb2a0888",
+        "subsystem": "riscv64",
+        "problem_description": "In the riscv64 EFI bootloader, fdt_load_override() drops the fixed EXTRA_DT_SPACE padding and adds handling for EFI_BUFFER_TOO_SMALL from the devicetree fixup protocol: it frees the pages, rewinds the file, sets dt_size to the size the protocol asked for and does 'goto retry;'. No 'retry:' label is added anywhere in fdt_load_override() (the only 'retry' in the file is a local variable in a different function), so the file fails to compile and the riscv64 efiboot build is broken."
+    },
+    {
+        "Commit": "b5ec98ccd2cb59c0d10729d7f5dcd91c841b544b",
+        "Fixed-by": "93463ba7fc1f95c375db4598fafba999398a7114",
+        "subsystem": "vmm",
+        "problem_description": "The commit adds host-side KVM pvclock emulation to vmm(4). A guest wrmsr to KVM_MSR_SYSTEM_TIME (handled in vmx_handle_wrmsr() and svm_handle_msr()) makes vmm_init_pvclock() store the guest-supplied GPA unchecked, and vmm_update_pvclock(), called on every iteration of the vcpu run loop, translates only that start address with pmap_extract() and then writes the 32-byte struct pvclock_time_info through PMAP_DIRECT_MAP(hpa). Nothing checks that the whole structure lies within one page of guest memory, so a GPA near the end of a page (16-byte aligned, e.g. offset 0xff0) makes the host write past the guest page into whatever host physical page follows. A malicious guest can thereby corrupt host memory."
+    },
+    {
+        "Commit": "6aa533f452f04720d4b03a75bbb54167658102ff",
+        "Fixed-by": "98b1c0e2b6fe2ade5a7490031257cacf376828c8",
+        "subsystem": "bgpd",
+        "problem_description": "In send_config() (bgpd.c) the rewritten origin-set loop walks each prefix set's ROA tree with RB_FOREACH_SAFE(roa, roa_tree, &ps->roaitems, nroa) but unlinks each element with RB_REMOVE(roa_tree, &conf->roa, roa), a copy of the neighbouring ROA-set loop. The node does not belong to conf->roa, so RB_REMOVE rewrites parent/child links and possibly the root of the wrong tree while the node's own tree ps->roaitems is left pointing at it. The node is then freed, so the conf->roa tree is corrupted and the origin-set tree is left with dangling pointers. Every configuration load or reload that contains origin-sets triggers it, leading to memory corruption in the bgpd parent process."
+    },
+    {
+        "Commit": "8bf5540b3f935e190fa04dc4cb5958fbe5bb65e9",
+        "Fixed-by": "13d31ce9d625cd457d307aacf713d55b48d659b2",
+        "subsystem": "bgpd",
+        "problem_description": "The cached best prefix re->active is removed from struct rib_entry and replaced by prefix_best(re), which recomputes the best path from the head of re->prefix_h using prefix_eligible(), and prefix_eligible() looks at the current state of the prefix's nexthop. prefix_evaluate() now takes the old best as active = prefix_best(re) before re-sorting. When a nexthop becomes unreachable, nexthop_update() first sets nh->state and nexthop_runner() then calls prefix_evaluate(re, p, p) for each prefix; at that point prefix_best() already treats the formerly best prefix as ineligible, so both the old and new best are NULL, no change is detected, and no withdraw is sent. The route stays in the kernel FIB and in the Adj-RIB-Out of peers although its nexthop is gone."
+    },
+    {
+        "Commit": "db87a26fba663e62a178a3feb0b334b857c5b5e6",
+        "Fixed-by": "d842f11e1d9610068997e5d5fef3d53c151a38a3",
+        "subsystem": "httpd",
+        "problem_description": "The TOCTOU rewrite opens the file once in server_file() and passes the open descriptor into server_file_request(), which now owns it. In server_file_request(), when server_file_modified_since() reports a match (e.g. If-Modified-Since leads to 304 Not Modified), the code sends only the header via server_response_http(..., -1, ...) and does 'goto done' without closing fd; the done label only resets the HTTP state. Every such conditional request leaks one file descriptor, so a busy server eventually runs out of descriptors and fails requests."
+    },
+    {
+        "Commit": "e7af8a8af7c983eca100cc73ad6eb4c8fa4a33c8",
+        "Fixed-by": "3909adaf6dc42da08b10be0c900f5f6b95691350",
+        "subsystem": "rpki-client",
+        "problem_description": "parse_mft_instances() in ccr.c gains a loop that, for each subordinate SubjectKeyIdentifier of a ManifestInstance, allocates a struct ccr_mft_sub_ski with calloc() and only afterwards checks that the SKI has the expected length. If the length check fails ('manifest instance #%d corrupted'), the code jumps to the out label while sub is allocated but not yet inserted into ccr_mft->subordinates; out only calls ccr_mft_free(ccr_mft). The allocation therefore leaks every time a CCR with a malformed subordinate SKI is parsed."
+    },
+    {
+        "Commit": "6aed2b87f4111a2f555fd90ef6f42fc95083ef70",
+        "Fixed-by": "79db477be4e393b3377af541ed18a9654fda1df1",
+        "subsystem": "relayd",
+        "problem_description": "In relay_read_http() the Content-Length handling switches on desc->http_method. The commit deletes the HTTP_METHOD_RESPONSE case that, for a response to a HEAD request (request_method == HTTP_METHOD_HEAD), only deleted the header and broke out. Such responses now fall into the default case, which parses the Content-Length value into cre->toread. A HEAD response carries no body, so relayd treats the following toread bytes from the server as body: the relay waits for data that never arrives or consumes subsequent data as body, and HEAD requests through relayd fail."
+    },
+    {
+        "Commit": "c2cf13ed4000d6f9a513b0242c8d591520fac467",
+        "Fixed-by": "6747c8ae685c7b1da01397900c2a44ed82f9ae40",
+        "subsystem": "dhcpd",
+        "problem_description": "dispatch() in dhcpd's dispatch.c is changed to remember each protocol's pollfd slot in l->pfd and to walk the protocols list after poll() calling (*l->handler)(l) for every ready entry. The old loop stopped iterating ('if (interfaces_invalidated) break;') after a handler had invalidated the interface list; the new loop drops that check and still advances with l = l->next. got_one() frees the protocol via remove_protocol() (and frees the interface) when receive_packet() fails and the interface has gone away, so the loop then reads l->next from freed memory. Destroying an interface dhcpd listens on causes a use-after-free and can crash dhcpd."
+    },
+    {
+        "Commit": "06cb3bdb6add26a539f843ef45565ac47eaf81dd",
+        "Fixed-by": "aa09fe166f7ce984bc8ff78e825375f6c81f61c7",
+        "subsystem": "ldapd",
+        "problem_description": "While removing the MAX_LISTEN limit, the commit rewrites host_dns() in ldapd's parse.y: it drops the cnt counter of added listeners and changes the final 'return (cnt);' to 'return 0;'. host() returns host_dns()'s result for names that are not numeric IPv4/IPv6 addresses, and the 'listen on' rule in conf_main treats host(...) <= 0 as failure ('invalid virtual ip or interface'). A successfully resolved hostname now returns 0, so any 'listen on <hostname>' statement is rejected and ldapd refuses to load its configuration."
+    },
+    {
+        "Commit": "44e5c375cba52dc324ae86d42251053834de813c",
+        "Fixed-by": "b0e92afdb4c1febd6a9c51d593bd84477c9b51f6",
+        "subsystem": "ldpd",
+        "problem_description": "The commit drops the 'cpath' promise from the ldpe process pledge in ldpe.c ('stdio cpath inet mcast recvfd' becomes 'stdio inet mcast recvfd'), on the assumption that the control socket is unlinked by the parent. In fact ldpe_shutdown() in the ldpe process calls control_cleanup(global.csock), and control_cleanup() in control.c does unlink(path). When ldpd shuts down, the ldpe process calls unlink() without cpath and is killed by pledge with SIGABRT."
+    },
+    {
+        "Commit": "cd56bfdddb1bdaafb1418e59163061b914e0fc9d",
+        "Fixed-by": "212a010b5ba9a96ec58344641055769a71909b85",
+        "subsystem": "iked",
+        "problem_description": "In iked's parse.y ikeauth rule, the 'PSK keyspec' alternative copies the parsed key with memcpy(&$$, &$2, sizeof($$)) and the commit then adds '$$.auth_eap = 0; $$.auth_length = 0;' after it. keyspec has just filled auth_data and set auth_length (strlen of the passphrase, or the decoded length of a 0x hex key / key file). Zeroing auth_length afterwards discards the key length, so every policy configured with a pre-shared key uses a zero-length PSK and PSK authentication with peers fails."
+    },
+    {
+        "Commit": "a395eaf7c29019edca2678f2e2eff20352fcebcf",
+        "Fixed-by": "3e4157feee5b05dc155b8cacda51f14b042f401e",
+        "subsystem": "snmpd",
+        "problem_description": "The commit rewrites snmpe_parsevarbinds() in snmpe.c as a single for loop over the request varbinds. The loop body ends with a leftover 'break;' after linking the response varbind (pvarbind = end == NULL ? rvarbind : end; break;), so only the first varbind of a multi-varbind GET/GETNEXT/GETBULK request is processed and answered. In addition, the SNMP_C_GETBULKREQ case now pre-allocates rvarbind with ober_add_sequence(NULL) before calling mps_getbulkreq(); mps_getbulkreq() only uses its own first element as root when *root is NULL, so with a non-NULL root the generated elements are never linked under it and the reply contains an empty varbind while the real results are lost. GETBULK replies are therefore broken as well."
+    },
+    {
+        "Commit": "0640655c0ba01770ced9bffd6bc78c0e5b2b553b",
+        "Fixed-by": "f2006a458e231f5af701ebbe95e4207a34f087b5",
+        "subsystem": "smtpd",
+        "problem_description": "smtp_lookup_servername() in smtp_session.c used getsockname() on the session socket to obtain the local (listener) address and sent it with IMSG_SMTP_LOOKUP_HELO so the lookup process can pick the server name from the listener's 'hostnames' table. The commit removes the getsockname() call and sends (struct sockaddr *)&s->ss instead, but s->ss holds the remote client's address (it is what smtp_session() stores and what reverse DNS is done on). The hostnames table is therefore keyed by the client address, so the per-address hostname is never found for remote clients and the default hostname is announced in the greeting/HELO instead."
+    },
+    {
+        "Commit": "45c5e5ad7fe04b5a32b6a8aefc3d958045aa1a50",
+        "Fixed-by": "c920a736d2c1ec1bc99322d5576ae084602f0870",
+        "subsystem": "dhcpleased",
+        "problem_description": "The commit converts dhcpleased to imsg_get_data() instead of reading struct imsg fields. In control_dispatch_imsg() (control.c) the IMSG_CTL_SEND_REQUEST case now reads the interface index into a local uint32_t if_index and forwards it with frontend_imsg_compose_engine(IMSG_REQUEST_REBOOT, 0, pid, &if_index, sizeof(&if_index)). sizeof(&if_index) is the size of a pointer (8 on LP64), not of the 4-byte index. The same commit makes engine_dispatch_frontend() use imsg_get_data(&imsg, &if_index, sizeof(if_index)) for IMSG_REQUEST_REBOOT, which fails on the size mismatch and calls fatalx('invalid IMSG_REQUEST_REBOOT'), so 'dhcpleasectl send request' kills the engine and dhcpleased exits."
+    },
+    {
+        "Commit": "43e70bb47b84874dbf5bedf42379b789cda2b076",
+        "Fixed-by": "4cf3f6fda4106306baf1f5c503e8869d28187047",
+        "subsystem": "ospfd",
+        "problem_description": "auth_gen() in ospfd's auth.c is converted to the ibuf API. For simple password authentication, strncpy(ospf_hdr->auth_key.simple, iface->auth_key, sizeof(ospf_hdr->auth_key.simple)) becomes ibuf_set(buf, offsetof(struct ospf_hdr, auth_key), iface->auth_key, strlen(iface->auth_key)). iface->auth_key is a char[MAX_SIMPLE_AUTH_LEN] (8 bytes) that parse.y fills with strncpy and allows to be 8 characters long, so it is not NUL terminated in that case. With an 8-character password strlen() reads past the array into the following struct iface members, and ibuf_set() copies those extra bytes over the start of the packet body after the 8-byte header field (after the checksum was computed), so neighbours receive corrupted packets and the adjacency fails."
+    },
+    {
+        "Commit": "76af690f2be5ba36cf32394d85670c5b36bf8964",
+        "Fixed-by": "1329367c83c872dab27d7c59c935de29adfbe497",
+        "subsystem": "smtpd",
+        "problem_description": "dname_expand() in smtpd's unpack_dns.c is changed to move the 'offset >= len' bound check inside the label loop: 'for (; (n = data[offset]); )' becomes 'for (;;) { if (offset >= len) return (-1); n = data[offset]; ...'. The loop no longer ends at the zero-length root label: n == 0 is handled like an ordinary label (res += 1, offset += 1), and the loop keeps consuming the bytes after the name until offset >= len, where it returns -1. The code after the loop that terminates the name is now unreachable, so dname_expand() fails for every domain name and smtpd rejects all DNS answers as malformed (MX and other lookups fail)."
+    },
+    {
+        "Commit": "d5092322bbd0cf1545d30322d3e11dd41fcc26f9",
+        "Fixed-by": "e1a7aecc94452d6e786a750feb05df6804034514",
+        "subsystem": "disklabel",
+        "problem_description": "In getpartno() (sbin/disklabel/editor.c) the invalid-partition error path is changed from fprintf(stderr, helpfmt, maxpart, delete ? \", or '*'\" : \"\") to fprintf(stderr, helpfmt, delete ? \", or '*'\" : \"\"), but helpfmt still contains two conversions (\"Partition must be between 'a' and '%c' (excluding 'c')%s.\\n\"). The '%c' now consumes the string pointer and the '%s' reads a missing variadic argument, so entering an invalid partition letter at the disklabel editor prompt prints garbage or dereferences an indeterminate pointer (undefined behaviour, possible crash)."
+    },
+    {
+        "Commit": "960755fcf8c0e1f11073bbb512ed2a7172b3db21",
+        "Fixed-by": "8a9f00d353222b3d056e9e397cc79c20a65d7917",
+        "subsystem": "doas",
+        "problem_description": "authuser() is changed to return AUTH_FAILED instead of exiting, and main() calls it up to AUTH_RETRIES times. Inside authuser() the fd for /dev/tty is opened (when the 'persist' option is set) on every call and only closed on the success path (label 'good'). On each failed password attempt the function returns AUTH_FAILED without closing fd, so every retry leaks one /dev/tty descriptor."
+    },
+    {
+        "Commit": "f0bb6ca5dd99693590fea0d9be3547a3318048b5",
+        "Fixed-by": "50befbbe2e1ae60123c8eb42e5a7fbe3f20ab288",
+        "subsystem": "pfctl",
+        "problem_description": "When the unused 'af' argument is removed from unmask(), gen_dynnode() in sbin/pfctl/pfctl_parser.c changes 'if (af == AF_INET && unmask(m, AF_INET6) > 32)' into 'if (af == AF_INET && unmask(m))', dropping the '> 32' comparison. unmask() returns the prefix length, so for any dynamic-interface address with a nonzero netmask the condition is now true and set_ipmask(n, 32) is applied, e.g. 'pass inet from (lo0)/24' loses its /24 and becomes '(lo0)'. In addition the OPT_DEBUG DEBUG() call in pfctl_optimize.c is left with an unbalanced parenthesis, breaking the OPT_DEBUG build."
+    },
+    {
+        "Commit": "0375727b9f534275c7d9f02362a23ea35f900614",
+        "Fixed-by": "b3061ff03b140b1d5169377f51dfde7ff3176c95",
+        "subsystem": "ypbind",
+        "problem_description": "In main() of usr.sbin/ypbind/ypbind.c, the error handling after svcudp_create() for the local UDP port (the ypsetmode == YPSET_LOCAL block, enabled by -ypsetme) is converted from a braced block { fprintf(...); exit(1); } to a single-statement 'if (...) errx(1, ...);', but the following 'exit(1);' line is left in place and is now outside the if. So 'ypbind -ypsetme' always exits with status 1 right after creating the local UDP service and never starts."
+    },
+    {
+        "Commit": "505ca64e2351e9aa3fca983c241711182a85490e",
+        "Fixed-by": "25687130247c63bdfcd58065aa2c15969b4468e7",
+        "subsystem": "vmd",
+        "problem_description": "The pause barrier initialization/destruction is moved from pause_vm() into run_vm(). At the end of run_vm() the loop now does 'break' instead of 'return (ret)' and then assigns ret = pthread_barrier_destroy(&vm_pause_barrier) before returning ret. This overwrites ret, which carries the vm process exit status that the parent vmm process uses to decide whether the VM must be relaunched (reboot), with the (normally 0) result of the destroy call, so VM reboots no longer work."
+    },
+    {
+        "Commit": "c266488b9f1ef511742a8b5ad7456a1e656ce3bd",
+        "Fixed-by": "a5976d07edede649c5c2a6cb9d3815357391a84a",
+        "subsystem": "dhcp6leased",
+        "problem_description": "In open_udpsock() (sbin/dhcp6leased/dhcp6leased.c) a freeifaddrs(ifap) call is added right after the interface-address loop to plug a leak. But sin6 points into one of the freed ifaddrs entries (sin6 = s6, s6 = (struct sockaddr_in6 *)ifa->ifa_addr) and is used after that point (sin6->sin6_port = ..., sin6_to_str(sin6), bind(udpsock, sin6, ...)). This is a use-after-free that can bind the UDP socket to a garbage address."
+    },
+    {
+        "Commit": "18acb971975a458dde1dc8792b0b3b9f7e263d58",
+        "Fixed-by": "8cf3629228fc6308334a941790658dd67c538c37",
+        "subsystem": "ifconfig",
+        "problem_description": "bridge_vidmap() in sbin/ifconfig/brconfig.c is rewritten to print the tagged VLAN map as ranges, closing a range only when it sees a clear bit. It clears the last bit of the 512-byte map (vid 4095) as a terminator, but the loop runs 'for (vid = EVL_VLID_MIN; vid <= EVL_VLID_MAX; vid++)' with EVL_VLID_MAX = 0xFFE, so the terminator bit is never visited. A tagged range that runs up to vid 4094 is never closed and its '-4094' end is not printed, e.g. all vids tagged prints just ' 1'."
+    },
+    {
+        "Commit": "716c272b16e98a852f63d814e666ff1349874d08",
+        "Fixed-by": "b9bcb8e17e2d02fda88587dfd895876b4f02e271",
+        "subsystem": "user",
+        "problem_description": "In moduser() (usr.sbin/user/user.c) the password hash is saved early with getpwnam_shadow(). The condition guarding this is '(*pwp->pw_passwd != 0) && (up->u_flags &~ F_PASSWORD)', which is true whenever any flag other than F_PASSWORD is set, rather than when F_PASSWORD is not set. With 'usermod -p hash -s shell' (or any additional option) the old hash is therefore saved over the new password the user requested."
+    },
+    {
+        "Commit": "a85810aae23fb95fc012978b8a12950e132df018",
+        "Fixed-by": "eb7ca7187d1a810aaf61471222ca0020b024589d",
+        "subsystem": "sysctl",
+        "problem_description": "The commit adds support for binary sysctl payloads. In parse() (sbin/sysctl/sysctl.c), when setting a string variable and not in quiet mode, the old value should be printed before ' -> ' but the new code prints '%s' with cp (the new value) instead of buf (the old value read from the kernel). As a result 'sysctl name=value' prints 'newval -> newval' instead of 'oldval -> newval'."
+    },
+    {
+        "Commit": "4a73e7e26c976122cde173a64688a0cd9b78fbe4",
+        "Fixed-by": "ae699b8720d55e20bce3399ec5168e17081936d5",
+        "subsystem": "doas",
+        "problem_description": "In parseconfig() (usr.bin/doas/doas.c) the commit is described as moving the yyparse declaration next to yyfp, but it also deletes the call 'yyparse();' that follows the config file checks. The configuration file is therefore opened and closed without ever being parsed, so doas has no rules and denies every command."
+    },
+    {
+        "Commit": "5f6597ba50d0c0991354cfc2a5daebbcaace3b2a",
+        "Fixed-by": "5ca80efe399fac346f3ac9bb74613a1b6750cb6b",
+        "subsystem": "rup",
+        "problem_description": "In onehost() of rup(1), the conversion of the clnt_create() failure branch from `{ fprintf(...); return; }` to a brace-less `warnx(...)` drops the early return. When clnt_create() returns NULL (host unreachable, no rstatd, unknown host), rup prints the warning and then falls through into clnt_call(rstat_clnt, ...), a macro that dereferences rstat_clnt->cl_ops, and the later clnt_sperror()/clnt_destroy() calls, all with a NULL CLIENT pointer. rup therefore crashes with a NULL dereference instead of reporting the host and continuing with the next one."
+    },
+    {
+        "Commit": "045ee73f86afe60f3b03468cdaeb774d7491f260",
+        "Fixed-by": "84862a5f380f7d1477c849e13e4ec1445d9e3faa",
+        "subsystem": "tmux",
+        "problem_description": "layout_parse() in tmux now validates the layout prefix with `sscanf(layout, \"%hx,%n\", &csum, &n) != 1 || n != 5` and then advances with `layout += n`, but the new local `int n` has no initializer. If the string starts with a hex number that is not followed by a comma (e.g. \"abcd\" or \"abcdx...\"), sscanf() returns 1 without ever reaching %n, so n is indeterminate. The `n != 5` test and `layout += n` then use an uninitialized value: an invalid layout can pass the check and layout can be advanced past the end of the string before layout_checksum() and layout_construct() read it."
+    },
+    {
+        "Commit": "eb234fbe197a252feb088630cc7ba999bff060d5",
+        "Fixed-by": "dd24756f1f8299c5d226ef2fe14ef8cdd81f2da7",
+        "subsystem": "env",
+        "problem_description": "When adding `-u name` to env(1), the getopt(3) option string was changed from \"i-\" to \"-iu:\", moving the obsolete '-' option to the front. In OpenBSD's getopt() (getopt_internal() in libc's getopt_long.c), a leading '-' in the option string sets FLAG_ALLARGS: each non-option argument is returned as option character 1 instead of ending option processing, and the '-' itself is stripped and no longer accepted as an option. env's switch has no case for 1, so `env name=value utility`, `env utility` and `env -` all hit `default: usage()` and exit with a usage message instead of running the command."
+    },
+    {
+        "Commit": "013e174a3726f5dfc8d86cfb0c801d83d8f77ad6",
+        "Fixed-by": "cf0ae65b895da457db471c209b01b67e3d05c865",
+        "subsystem": "pax",
+        "problem_description": "The new pax-format write support in wr_ustar_or_pax() handles a hard or symbolic link whose destination (arcn->ln_name) is too long for the ustar linkname field by adding a 'linkpath' extended header. The call is `xheader_add(&xhdr, \"linkpath\", arcn->name)`, which stores the archive member's own path instead of the link destination arcn->ln_name (the warning on failure even prints ln_name). Archives written in pax format therefore record a wrong linkpath for links with long targets; on extraction the link points to its own path instead of its real target."
+    },
+    {
+        "Commit": "34a84998a99ecc4e5f09fb81d875c3779648ebba",
+        "Fixed-by": "d290b41a8d7ee5c545e71b7467d15e2629b3b8ef",
+        "subsystem": "ts",
+        "problem_description": "ts(1) now parses the format string once in fmtfmt() and records each microsecond placeholder (%.S, %.s, %.T) in a SIMPLEQ of `struct usec` nodes, each holding a SIMPLEQ_ENTRY and a `char *pos`. The nodes are allocated with `u = malloc(sizeof u);`, the size of a pointer, while the struct holds two pointers. Setting u->pos and SIMPLEQ_INSERT_TAIL() then write past the end of the allocation, a heap buffer overflow whenever the format contains a microsecond specifier."
+    },
+    {
+        "Commit": "cef5a146e600a27064f0ea2aa25fc5f8663cb9b7",
+        "Fixed-by": "66cbf9ab4ab5bff05c7ccf5809eccaa8ed00d0bb",
+        "subsystem": "ps",
+        "problem_description": "The new helper print_comm_name() in ps(1) prints p_comm (and \"/\" plus the thread name) and returns the updated number of remaining columns (`left -= mbswprint(...); ... return left;`). Both call sites in command() were changed to `left -= print_comm_name(kp, left, 0);`, treating the return value as the number of columns consumed. Afterwards left holds roughly the number of columns printed rather than the number remaining, so the `left == 0` truncation check and the trailing space padding of a non-last COMMAND column are wrong, misaligning the following columns or running past the column width."
+    },
+    {
+        "Commit": "7aecd6eccc82257d07836c4ef586eb78316a9772",
+        "Fixed-by": "3b8d610e537fab81e5cf17bb024c97eddc0cefe5",
+        "subsystem": "sndiod",
+        "problem_description": "port_abort() in sndiod/midi.c was extended to disconnect the control clients of a fixed midithru when its MIDI port goes away, by looping over ctlslot_array and calling `s->ops->exit(s->arg)` for matching slots. The condition is written `if (s->ops == NULL && s->midithru == t)`, the inverse of what is needed: active slots (ops != NULL) are never disconnected, and a free slot (ops == NULL) whose s->midithru still points at t (ctlslot_del() leaves midithru set) makes sndiod dereference the NULL ops pointer and crash when the port disappears."
+    },
+    {
+        "Commit": "dffc24ecb5d0cc1d89f1ad0d6baa88bc201f926b",
+        "Fixed-by": "d1526e1c2b5324dab20faa36b83f3875d8017ce2",
+        "subsystem": "xargs",
+        "problem_description": "To keep empty fields with `xargs -0`, the condition in parse_input() for storing an argument was changed from `(argp != p || wasquoted)` to `(zflag || argp != p || wasquoted)`. At EOF, when arguments are pending (p != bbp), the code jumps to arg1/arg2 with an empty current argument (argp == p); with -0 the new zflag term makes it store that empty string. Input ending with a NUL terminator, as produced by `find ... -print0`, therefore gets a spurious empty argument appended to the last command invocation."
+    },
+    {
+        "Commit": "e475da58b5001752f56c05d56e3db1f3224943a4",
+        "Fixed-by": "6dc9960259aa90270aaaa37e16f5bd334a4e1965",
+        "subsystem": "ksh",
+        "problem_description": "The rewrite of histsave() in ksh's history.c replaced `hp = histptr; if (++hp >= history + histsize) { remove oldest; hp = histptr; } *hp = c; histptr = hp;` with `if (histptr < history + histsize) histptr++; else { remove oldest } *histptr = c;`. The new test checks the current position instead of the next one, so when histptr points at the last slot (history + histsize - 1) it is incremented to history + histsize and `*histptr = c` writes one pointer past the end of the history array. Once the history fills up, every saved command corrupts the heap (and the oldest entry is never removed)."
+    },
+    {
+        "Commit": "066994b9ce77421bf7b6ab15f1280843333144fa",
+        "Fixed-by": "e9996feb4a0b6d4ca249de970c56341d3cdcd080",
+        "subsystem": "ssh",
+        "problem_description": "In sshbuf_load_fd(), the two checks on `(st.st_mode & (S_IFSOCK|S_IFCHR|S_IFIFO)) == 0` (meaning \"regular file\") were rewritten using S_ISREG(). The first, the maximum-size check, became `S_ISREG(st.st_mode) && ...` correctly, but the post-read consistency check became `S_ISREG(st.st_mode) == 0 && st.st_size != sshbuf_len(blob)`, inverting it. For pipes, ttys and other non-regular descriptors st_size does not reflect the data read, so loading from them (e.g. `ssh-add -` with a key on stdin) fails with SSH_ERR_FILE_CHANGED, while regular files are no longer checked for having changed during the read."
+    },
+    {
+        "Commit": "65d5eb9eddabb4fc22faf1e40c6372ef848696d6",
+        "Fixed-by": "4107c7cc8e917edd6b35d999d834a7b7b2bf0628",
+        "subsystem": "ssh",
+        "problem_description": "valid_request() in ssh-keysign was changed to return pkalg through a new pkalgp parameter and to free key, pkalg and pkblob in a common tail. The existing `if (fail) sshkey_free(key); else { ...; key = NULL; }` was kept and a new unconditional `sshkey_free(key);` added after it, but key is not set to NULL in the fail branch. When the request is rejected (fail != 0) and a key was decoded, the key is freed twice, a double free in ssh-keysign's error path before main() calls fatal()."
+    },
+    {
+        "Commit": "2454fc3a826e0e308627066066504371dcefbdda",
+        "Fixed-by": "4250ba74e27c2c2983e644a3cc81c7b346b814ae",
+        "subsystem": "libssl",
+        "problem_description": "tlsext_randomize_build_order() and tlsext_linearize_build_order() now free s->tlsext_build_order, set s->tlsext_build_order_len = 0 and then allocate the new array with calloc(s->tlsext_build_order_len, N_TLS_EXTENSIONS), i.e. with the just-zeroed length as the element count. The allocation is therefore zero bytes, yet both functions go on to store N_TLS_EXTENSIONS extension pointers into it and set the length to N_TLS_EXTENSIONS. tlsext_randomize_build_order() is called from SSL_new(), so every SSL object creation writes past a zero-sized heap allocation (a crash with OpenBSD malloc, heap corruption elsewhere)."
+    },
+    {
+        "Commit": "e9af5eb5a61d189327b553b24d0d31f19c64b63f",
+        "Fixed-by": "63d3a7e33db8574cae29a17a000c79f8b66a3444",
+        "subsystem": "libcrypto",
+        "problem_description": "In x509_verify_build_chains() the max_depth check is moved in front of the 'if (depth > 0) depth--;' adjustment, so depth = sk_X509_num(current_chain->certs) is compared against ctx->max_depth while it still counts the leaf certificate. The maximum verification depth (X509_VERIFY_PARAM_set_depth(3): the maximum number of untrusted CA certificates in a chain) does not include the leaf, and the max_depth values set in x509_verify_ctx_new(), x509_verify_ctx_new_from_xsc() and x509_verify_ctx_set_max_depth() keep that meaning. As a result the effective limit shrinks by one: a chain that is exactly at the configured depth, which verified before, is now rejected with X509_V_ERR_CERT_CHAIN_TOO_LONG, and the depth reported to the verify callback for that error is one higher than before."
+    },
+    {
+        "Commit": "c793ca29321d45962e1e357f91cec203f3f6e74d",
+        "Fixed-by": "7263e6d860fa881fa64e8c6b3ead4d34df4c16c9",
+        "subsystem": "libtls",
+        "problem_description": "The new static tls_keypair_cert_hash() parses the keypair certificate with PEM_read_bio_X509_AUX() into a local X509 *cert, passes it to tls_cert_hash() and then falls through to the err: label, which only calls BIO_free(membio). The X509 is never freed. tls_configure_ssl_keypair() calls it for every keypair with a certificate, so each configuration of a keypair leaks a parsed certificate."
+    },
+    {
+        "Commit": "4eec04afc3730282d2e54e2ec3e899f7d7bc4878",
+        "Fixed-by": "1e9cc85f3d4ac9d6b0d36a5f8e58747456d4b4d9",
+        "subsystem": "libc",
+        "problem_description": "oldttyname(), the /dev scanning fallback of ttyname_r() used when the device database lookup fails, is changed to use fstatat(dirfd(dp), dirp->d_name, ...). In the process the ERANGE length check and the memcpy() of dirp->d_name into the caller's buffer are moved after '(void)closedir(dp)'. dirp points into storage owned by the DIR stream, which closedir() frees, so whenever a matching tty is found the function reads dirp->d_namlen and dirp->d_name after they have been freed (use after free)."
+    },
+    {
+        "Commit": "95d8e5b2e1b2be9d12fbfcdb2bd64f4d371d991b",
+        "Fixed-by": "aaa9311bc723957353f219b1bfb773cef10120a2",
+        "subsystem": "libc",
+        "problem_description": "In freezero() the statement 'return freezero_p(ptr, sz);' is rewritten as '{ freezero_p(ptr, sz); }' to avoid returning a void expression, but no return is left in its place. When mopts.internal_funcs is 0 (malloc initialised for a threaded program), freezero_p() clears and frees ptr, and control then continues into the regular path (getpool(), ofree(d, ptr, 1, 1, sz)), freeing the same pointer a second time."
+    },
+    {
+        "Commit": "373da8abb60949de81b32d3c8eaecdaabf17bdaa",
+        "Fixed-by": "fada2b0bd226843a6444c75947c346f81ce1fa83",
+        "subsystem": "libc",
+        "problem_description": "getaddrinfo_async_run() now computes is_localhost = _asr_is_localhost(hostname) and takes the existing 'hostname == NULL' branch, which synthesizes 127.0.0.1/::1 and halts, whenever the name is \"localhost\", \"localhost.\" or lies under .localhost. This branch is placed before the numeric-address parsing and the 'if (ai->ai_flags & AI_NUMERICHOST) return EAI_NONAME' check and does not look at AI_NUMERICHOST itself. getaddrinfo(\"localhost\", ..., AI_NUMERICHOST) therefore succeeds with loopback addresses, although \"localhost\" is not a numeric address and the call must fail with EAI_NONAME; programs that use AI_NUMERICHOST to tell literals from names (e.g. pfctl, ipsecctl) misbehave."
+    },
+    {
+        "Commit": "5ecdd0566b441ae0b99e73f410875e05dc0fa5b7",
+        "Fixed-by": "b6c30fbbf428daf85b015d43c7bca87414fded9a",
+        "subsystem": "librthread",
+        "problem_description": "The new futex-based pthread_rwlock_unlock() clears the whole lock word (new = UNLOCKED, which also drops the WAITING bit) and then calls _wake(&rwlock->value, COUNT(val)). When the last reader releases a read-locked lock, COUNT(val) is 1, so only one sleeper is woken although several may be waiting. A woken writer takes the lock via atomic_cas UNLOCKED->WRITER without setting WAITING again, so when it later unlocks no wakeup is issued and the remaining waiters (e.g. a second writer waiting on the read lock) sleep forever, hanging the process."
+    },
+    {
+        "Commit": "04d83f122da3c80ebec8ef01ce80079d5cd09a3e",
+        "Fixed-by": "31993a213279a07145875561a10c72d4e59b1b4f",
+        "subsystem": "libutil",
+        "problem_description": "msgbuf_free() gains a read buffer to release: after the unbraced 'if (msgbuf != NULL) msgbuf_clear(msgbuf);' the diff adds 'free(msgbuf->rbuf);', which runs unconditionally. msgbuf_free(NULL), meant to be a no-op like free(NULL), now dereferences a NULL pointer. The same commit's imsgbuf_clear() calls msgbuf_free(imsgbuf->w) and then sets imsgbuf->w = NULL, so calling imsgbuf_clear() twice, or on an imsgbuf whose writer was never set up, crashes."
+    },
+    {
+        "Commit": "0d8b6eb513ee7f8fd8eeaf4381a9e0cfa7eaa822",
+        "Fixed-by": "8444ace2e9958b9b4ee39c21add9c197aa859cc5",
+        "subsystem": "libcrypto",
+        "problem_description": "c2i_ASN1_OBJECT() and d2i_ASN1_OBJECT() in a_object.c are rewritten on top of CBS. In the new d2i_ASN1_OBJECT(), CBS cbs covers the input, asn1_get_primitive(&cbs, 0, &tag_number, &content) consumes the tag and length from cbs and returns the value octets in content, and c2i_ASN1_OBJECT_cbs() decodes from a copy of content. At the end the function sets '*pp = CBS_data(&content);', which points at the first value octet, just after the header, rather than past the whole object (CBS_data(&cbs)). d2i_ASN1_OBJECT() therefore no longer advances the caller's DER cursor correctly, and callers that parse further data after an OID from the same buffer misparse it and fail."
+    },
+    {
+        "Commit": "91a7e77456f38c971cb36ccba7505d36e1ac8b71",
+        "Fixed-by": "7b25026418e082ff146b25c2dd1082fe79f780f9",
+        "subsystem": "libcrypto",
+        "problem_description": "doall_util_fn() in lhash.c is changed to allow deleting entries from a doall callback: it saves lh->down_load, sets it to 0 while walking the buckets, then restores it and calls contract(lh). Unlike lh_delete(), which only calls contract() when lh->num_nodes > MIN_NODES and the load factor has dropped below down_load, this call is unconditional. contract() always removes one bucket and halves the bucket array (reallocarray to pmax entries) when p reaches 0, so every lh_doall()/lh_doall_arg() shrinks the table, and repeated calls on a small or empty hash shrink the bucket array to nothing; the next contract() or lookup then reads lh->b out of bounds and crashes, e.g. in applications that call lh_*_doall() periodically."
+    },
+    {
+        "Commit": "b7a96a2bb988ded1b2f67e07320f6a792dd16485",
+        "Fixed-by": "153dda1d95a5a76dc51e1d5fb7205cc32b52aee5",
+        "subsystem": "install",
+        "problem_description": "enable_network() configures the network during an upgrade from /mnt/etc/hostname.* files. The commit switches ifstart() to take an interface name instead of a hostname.if path and collects trunk/svlan/vlan interface names into _trunks/_svlans/_vlans, but the final loop 'for _hn in $_trunks $_svlans $_vlans; do ifstart $_if; done' iterates over _hn while the body passes $_if. $_if still holds the interface name derived from the last /mnt/etc/hostname.* file of the previous loop, so that one interface is started once per dynamic interface and none of the trunk/svlan/vlan interfaces is configured during upgrade."
+    },
+    {
+        "Commit": "2245f5478c9e5e3305647c1065e6ce15754b9f5d",
+        "Fixed-by": "c03a3796c27f04af849d08014a650369dfebb864",
+        "subsystem": "install",
+        "problem_description": "pick_keydisk() is rewritten to collect the RAID partition letters of the chosen disk into _parts with 'sed -En \"/.*RAID.*/s/^  \\(.\\): .*/\\1/p\"' and then checks 'if [[ -n $_parts ]]; then echo \"$_disk must contain a RAID partition.\"; return 1; fi'. The test is inverted relative to the message and to the old code ('disklabel | ! grep -qw RAID'): it rejects disks that do have RAID partitions and lets disks without any through, offering an empty partition list to ask_which. In addition, the sed expression uses escaped parentheses in extended-regex mode (-E), which are literal characters, so the group and back-reference do not work and no partition letter is ever extracted. Either way, selecting a key disk for a softraid crypto root during install no longer works."
+    },
+    {
+        "Commit": "78d5f44aede9089bd293c12ac3d5899958fe4ad4",
+        "Fixed-by": "7153ff6c0cda4095e5da155bb0c93d64059a3b52",
+        "subsystem": "install",
+        "problem_description": "get_responsefile() is converted to a new helper lease_value(), whose first argument is the dhclient lease file to read. The filename and server lookups correctly call lease_value $_lf ..., but the host name is fetched with '_hn=$(lease_value $_if host-name)', passing the interface name instead of the lease file. sed then fails on a nonexistent file, an error message is printed, _hn is empty and 'hostname \"$_hn\"' sets an empty host name, so the host name from the DHCP lease is no longer applied during autoinstall/autoupgrade."
+    },
+    {
+        "Commit": "8222f376e866f896c3500d69e238ce248168b7aa",
+        "Fixed-by": "79699d09b95dc86fc15a4e9710cda512ee1e418a",
+        "subsystem": "netstart",
+        "problem_description": "netstart is restructured around a new parse_hn_line() and a reworked ifstart(), both of which run 'set -o noglob' so that words of hostname.if lines are not pathname-expanded, but neither turns noglob off again. ifmstart() iterates 'for _hn in /etc/hostname.*' and calls ifstart for each match; once the first ifstart has run, noglob stays set for the rest of the script, so later 'for _hn in /etc/hostname.*' loops (e.g. the passes that start trunk, carp, vlan and other pseudo-interfaces after the physical ones) see only the literal pattern, which is skipped. As a result, configurations with such interfaces are not brought up at boot."
+    },
+    {
+        "Commit": "2306ff56d1c26ea72d338ddce3a247a29ab7fb97",
+        "Fixed-by": "63f340b9ac68cc3aa9920ffb6de7a5834e30368d",
+        "subsystem": "syspatch",
+        "problem_description": "apply_patch() gains an _upself flag and ends with '${_upself} && sp_err \"syspatch updated itself, ...\" 2'. As the last command of the function, when _upself is false (every normal patch) the AND list returns status 1, which becomes apply_patch's return value. With 'set -e' active in the script the caller aborts after the first successfully installed patch, so syspatch stops after one patch instead of installing all missing ones, and reports failure."
+    },
+    {
+        "Commit": "4b16c051414c735e118926f33401ffdaa60a7396",
+        "Fixed-by": "e69c136ec7a6f21ec93aa471e773a8fab5608d5f",
+        "subsystem": "rc.d",
+        "problem_description": "rc.d/iked moves the 'iked -n' configuration check into a new rc_configtest() and leaves rc_pre() as just '[[ ${sasyncd_flags} != NO ]] && daemon_flags=\"-S ${daemon_flags}\"'. A shell function returns the status of its last command, so rc_pre returns 1 whenever sasyncd_flags is NO, which is the default. rc.subr treats a failing rc_pre as an error ('_rc_do rc_pre || break') and aborts the start, so 'rcctl start iked' fails and iked is not started at boot unless sasyncd is enabled."
+    },
+    {
+        "Commit": "1dbdf9745dd4f6285be14c9c5bb0554a02fc88f0",
+        "Fixed-by": "2619906e705af8847358c6a636c25ad351dc3064",
+        "subsystem": "pkg_add",
+        "problem_description": "permanent_dir() is changed to 'if (my @l = OpenBSD::MkTemp::mkdtemp($template)) { return @l; }', copied from the permanent_file() pattern where mkstemp returns a (fh, name) list. mkdtemp returns a single scalar, and callers such as OpenBSD::Temp::dir() ('$dir = permanent_dir($tempbase, \"pkginfo\")') and PkgCreate call it in scalar context, where 'return @l' yields the element count 1 instead of the directory name. dir() thus returns \"1/\" instead of the created temporary directory, so pkg tools use a wrong relative path. Moreover, on failure mkdtemp returns undef, '@l = (undef)' is still true, and the error is neither recorded in $lasterror nor reported as undef."
+    },
+    {
+        "Commit": "660d6abbabad3055020e472b67224d99026eea24",
+        "Fixed-by": "906839b3d42937d427b5d735148b8b8452defbba",
+        "subsystem": "build",
+        "problem_description": "The arm64 kernel Makefile gets a new target 'ld.script: ${_archdir}/conf/ldscript.head ${_archdir}/conf/ldscript.tail' (copied from armv7) whose rule actually reads kern.ldscript. arm64 has only kern.ldscript, so the prerequisites do not exist and make stops with 'don't know how to make ldscript.head'. The arm64 kernel cannot be built."
+    },
+    {
+        "Commit": "14e0d39582061dc0b86809aea4ed717936226485",
+        "Fixed-by": "7e58c4550dd05759d136c8044e9b2d2dedffc387",
+        "subsystem": "build",
+        "problem_description": "The lex suffix rules in share/mk/sys.mk are changed to use lex -o with per-source temporary names. In the .l.o rule, the object is compiled with '${COMPILE.c} -c lex.${.PREFIX}.c' without '-o ${.TARGET}', so the compiler writes lex.<prefix>.o and the requested target <prefix>.o is never created; anything linking that object then fails. The dependency fixup also substitutes 'lex.${.PREFIX}.lex.c', a name that never appears in the .d file, so the source name is not corrected."
+    },
+    {
+        "Commit": "fd97a5089893bee99512b49147aecbefa4d9760c",
+        "Fixed-by": "8fdc8ccb024f80b38721834c36510d6a903f02c6",
+        "subsystem": "build",
+        "problem_description": "A new 'reconfig' target, '[[ -f /etc/bsd.re-config ]] && config -e -c /etc/bsd.re-config -f bsd', is added to the kernel Makefiles (sys/arch/*/conf/Makefile.*) and inserted before newinstall in the 'install' target's prerequisites. make treats a nonzero exit status of a recipe line as an error; when /etc/bsd.re-config does not exist, which is the default, the && list returns 1. 'make install' of a kernel therefore aborts before newinstall on every system without a bsd.re-config file, and the new kernel is not installed."
+    }
+]
