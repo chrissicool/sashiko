@@ -918,6 +918,9 @@ async fn try_main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 };
 
+                if settings.ai.provider.starts_with("stdio-") {
+                    sashiko::git_limit::init_daemon();
+                }
                 let result = run_worker_from_stdin(
                     WorkerOptions {
                         project,

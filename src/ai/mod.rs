@@ -1633,6 +1633,7 @@ pub(crate) fn start_stdin_reader(registry: Arc<IpcRegistry>) -> tokio::task::Joi
                             std::process::exit(1);
                         }
                     }
+                    "git_granted" => crate::git_limit::granted(envelope.tx_id),
                     "error" => {
                         if let Ok(payload) =
                             serde_json::from_value::<RemoteAiErrorPayload>(envelope.payload)
@@ -1668,6 +1669,7 @@ pub(crate) fn start_stdin_reader(registry: Arc<IpcRegistry>) -> tokio::task::Joi
                 class: AiErrorClass::Fatal,
             })
             .await;
+        crate::git_limit::abort_pending();
     })
 }
 

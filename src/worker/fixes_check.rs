@@ -22,7 +22,6 @@ use std::time::Duration;
 
 use regex::Regex;
 use serde_json::{Value, json};
-use tokio::time::timeout;
 
 use crate::project::ProjectId;
 
@@ -652,9 +651,10 @@ async fn run_git_stdout_with_limit(
     cmd.args(args);
     cmd.stdin(std::process::Stdio::null());
     cmd.kill_on_drop(true);
-    let output = timeout(
+    let output = crate::toolbox::command::capped_output_with_limit_within(
+        &mut cmd,
+        max_stdout,
         GIT_CMD_TIMEOUT,
-        crate::toolbox::command::capped_output_with_limit(&mut cmd, max_stdout),
     )
     .await
     .ok()?

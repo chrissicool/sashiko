@@ -77,8 +77,8 @@ pub async fn capped_output(cmd: &mut Command) -> Result<CappedOutput> {
 
 async fn capped_output_within(cmd: &mut Command, limit: Duration) -> Result<CappedOutput> {
     cmd.kill_on_drop(true);
-    timeout(limit, capped_output_with_limit(cmd, MAX_CAPTURED_STDOUT))
-        .await
+    crate::git_limit::with_slot(timeout(limit, capture(cmd, MAX_CAPTURED_STDOUT)))
+        .await?
         .with_context(|| format!("command timed out after {limit:?}"))?
 }
 
@@ -105,7 +105,7 @@ where
     F: FnMut(&str),
 {
     cmd.kill_on_drop(true);
-    timeout(limit, async {
+    crate::git_limit::with_slot(timeout(limit, async {
         let mut child = cmd
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -153,8 +153,8 @@ where
             stderr,
             stdout_capped: false,
         })
-    })
-    .await
+    }))
+    .await?
     .with_context(|| format!("command timed out after {limit:?}"))?
 }
 
@@ -171,6 +171,19 @@ fn emit_line<F: FnMut(&str)>(raw: &[u8], on_line: &mut F) {
     on_line(&line);
 }
 
+/// Like [`capped_output_with_limit`], but gives up once the command has run
+/// for `limit`. The wait for a git slot does not count against `limit`.
+pub async fn capped_output_with_limit_within(
+    cmd: &mut Command,
+    max_stdout: usize,
+    limit: Duration,
+) -> std::result::Result<Result<CappedOutput>, tokio::time::error::Elapsed> {
+    match crate::git_limit::with_slot(timeout(limit, capture(cmd, max_stdout))).await {
+        Ok(output) => output,
+        Err(e) => Ok(Err(e)),
+    }
+}
+
 /// Runs a command and captures its output, giving up on stdout beyond
 /// `max_stdout` bytes and terminating the child process early when the limit is
 /// exceeded.
@@ -178,6 +191,10 @@ pub async fn capped_output_with_limit(
     cmd: &mut Command,
     max_stdout: usize,
 ) -> Result<CappedOutput> {
+    crate::git_limit::with_slot(capture(cmd, max_stdout)).await?
+}
+
+async fn capture(cmd: &mut Command, max_stdout: usize) -> Result<CappedOutput> {
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

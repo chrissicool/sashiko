@@ -43,6 +43,7 @@ pub mod fetcher;
 #[cfg(feature = "server")]
 pub mod forge;
 pub mod git_cmd;
+pub mod git_limit;
 pub mod git_ops;
 #[cfg(feature = "server")]
 pub mod ingestor;

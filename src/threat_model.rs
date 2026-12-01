@@ -65,9 +65,10 @@ async fn run_git_capped(
         .args(args)
         .stdin(Stdio::null())
         .kill_on_drop(true);
-    tokio::time::timeout(
+    crate::toolbox::command::capped_output_with_limit_within(
+        &mut cmd,
+        max_stdout,
         GIT_QUERY_TIMEOUT,
-        crate::toolbox::command::capped_output_with_limit(&mut cmd, max_stdout),
     )
     .await
     .with_context(|| {

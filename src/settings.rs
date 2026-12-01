@@ -1301,6 +1301,11 @@ pub struct ReviewSettings {
     /// empties the directory on startup; `validate_for_daemon` enforces that.
     #[serde(default)]
     pub worktree_dir: Option<String>,
+    /// How many checkouts, patch applications, prefetch lookups and git
+    /// commands run for the model may run at once across all reviews, or None
+    /// for one per CPU.
+    #[serde(default)]
+    pub max_git_processes: Option<usize>,
     #[serde(default = "default_review_timeout")]
     pub timeout_seconds: u64,
     #[serde(default = "default_max_retries")]

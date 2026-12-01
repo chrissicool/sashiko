@@ -205,6 +205,7 @@ impl Reviewer {
 
         let llm_concurrency = crate::ai::concurrency_limited_provider::llm_permits(concurrency);
         let quota_manager = Arc::new(QuotaManager::from_settings(&settings.ai));
+        crate::git_limit::init_local(settings.review.max_git_processes);
 
         Self {
             db,
@@ -4553,6 +4554,7 @@ async fn run_review_tool_with_cmd_and_overrides(
     });
 
     let mut spawned_tasks = Vec::new();
+    let git_slots = crate::git_limit::WorkerSlots::default();
     let interaction_result =
         async {
             // Send initial payload
@@ -4802,6 +4804,31 @@ async fn run_review_tool_with_cmd_and_overrides(
                                             }
                                         });
                                         spawned_tasks.push(handle);
+                                    }
+                                    "git_acquire" => {
+                                        let tx_id = json_msg.get("tx_id").and_then(|v| v.as_u64()).unwrap_or(0);
+                                        let semaphore = crate::git_limit::local_semaphore();
+                                        let slots = git_slots.clone();
+                                        let stdin_clone = stdin_writer.clone();
+                                        let handle = tokio::spawn(async move {
+                                            if let Some(semaphore) = semaphore
+                                                && slots.acquire(semaphore, tx_id).await.is_err()
+                                            {
+                                                return;
+                                            }
+                                            let mut line = crate::git_limit::granted_envelope(tx_id).to_string();
+                                            line.push('\n');
+                                            let mut writer = stdin_clone.lock().await;
+                                            if let Err(e) = writer.write_all(line.as_bytes()).await {
+                                                error!("Failed to write git grant to child: {}", e);
+                                            }
+                                            let _ = writer.flush().await;
+                                        });
+                                        spawned_tasks.push(handle);
+                                    }
+                                    "git_release" => {
+                                        let tx_id = json_msg.get("tx_id").and_then(|v| v.as_u64()).unwrap_or(0);
+                                        git_slots.release(tx_id);
                                     }
                                     "ai_forget" => {
                                         // The worker rejected, or was cut off in, an answer this
@@ -6748,6 +6775,32 @@ echo '{{"patchset_id":1,"patches":[{{"index":1,"status":"done"}}]}}'
         let forgotten = provider.forgotten.lock().unwrap();
         assert_eq!(forgotten.len(), 1, "the daemon did not pass the forget on");
         assert_eq!(forgotten[0].messages[0].content.as_deref(), Some("hello"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_run_review_tool_grants_and_takes_back_git_slots() -> Result<()> {
+        // More rounds than slots: a release the daemon dropped would hang.
+        let rounds = crate::git_limit::default_limit() + 1;
+        let mock_script = format!(
+            r#"#!/bin/bash
+read -r input
+status=granted
+for i in $(seq 1 {rounds}); do
+    echo '{{"type":"git_acquire","tx_id":'$i',"payload":null}}'
+    read -r grant
+    if [[ "$grant" != *'"git_granted"'* || "$grant" != *'"tx_id":'$i[,}}]* ]]; then
+        status=wrong_grant
+    fi
+    echo '{{"type":"git_release","tx_id":'$i',"payload":null}}'
+done
+echo '{{"patchset_id":1,"patches":[{{"index":1,"status":"'$status'"}}]}}'
+"#
+        );
+
+        let result = run_single_ai_request_mock(&mock_script, Arc::new(FailingProvider)).await?;
+
+        assert_eq!(result["patches"][0]["status"], "granted");
         Ok(())
     }
 
