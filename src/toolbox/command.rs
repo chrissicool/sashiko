@@ -200,7 +200,10 @@ pub async fn capped_output_with_timeout_and_limit(
 }
 
 async fn capped_output_within(cmd: &mut Command, limit: Duration) -> Result<CappedOutput> {
-    capped_output_with_timeout_and_limit(cmd, limit, MAX_CAPTURED_STDOUT, false, false).await
+    crate::git_limit::with_slot(|| {
+        capped_output_with_timeout_and_limit(cmd, limit, MAX_CAPTURED_STDOUT, false, false)
+    })
+    .await?
 }
 
 /// Runs a command and streams its stdout line by line to `on_line`, killing
@@ -226,64 +229,66 @@ where
     F: FnMut(&str),
 {
     cmd.kill_on_drop(true);
-    timeout(limit, async {
-        let mut child = cmd
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .context("failed to spawn command")?;
+    crate::git_limit::with_slot(|| {
+        timeout(limit, async {
+            let mut child = cmd
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .context("failed to spawn command")?;
 
-        let mut out_pipe = child
-            .stdout
-            .take()
-            .context("command stdout was not captured")?;
-        let err_pipe = child
-            .stderr
-            .take()
-            .context("command stderr was not captured")?;
+            let mut out_pipe = child
+                .stdout
+                .take()
+                .context("command stdout was not captured")?;
+            let err_pipe = child
+                .stderr
+                .take()
+                .context("command stderr was not captured")?;
 
-        let stderr_drain = tokio::spawn(drain_capped(err_pipe, MAX_CAPTURED_STDERR));
-        let _stderr_guard = AbortOnDrop(stderr_drain.abort_handle());
+            let stderr_drain = tokio::spawn(drain_capped(err_pipe, MAX_CAPTURED_STDERR));
+            let _stderr_guard = AbortOnDrop(stderr_drain.abort_handle());
 
-        let mut line_buf = Vec::new();
-        let mut chunk = [0u8; 8192];
-        loop {
-            let n = out_pipe
-                .read(&mut chunk)
-                .await
-                .context("failed to read command stdout")?;
-            if n == 0 {
-                if !line_buf.is_empty() {
-                    emit_line(&line_buf, &mut on_line);
+            let mut line_buf = Vec::new();
+            let mut chunk = [0u8; 8192];
+            loop {
+                let n = out_pipe
+                    .read(&mut chunk)
+                    .await
+                    .context("failed to read command stdout")?;
+                if n == 0 {
+                    if !line_buf.is_empty() {
+                        emit_line(&line_buf, &mut on_line);
+                    }
+                    break;
                 }
-                break;
+                let mut slice = &chunk[..n];
+                while let Some(pos) = slice.iter().position(|&b| b == b'\n') {
+                    append_capped(&mut line_buf, &slice[..pos], MAX_LINE_BYTES);
+                    emit_line(&line_buf, &mut on_line);
+                    line_buf.clear();
+                    slice = &slice[pos + 1..];
+                }
+                append_capped(&mut line_buf, slice, MAX_LINE_BYTES);
             }
-            let mut slice = &chunk[..n];
-            while let Some(pos) = slice.iter().position(|&b| b == b'\n') {
-                append_capped(&mut line_buf, &slice[..pos], MAX_LINE_BYTES);
-                emit_line(&line_buf, &mut on_line);
-                line_buf.clear();
-                slice = &slice[pos + 1..];
-            }
-            append_capped(&mut line_buf, slice, MAX_LINE_BYTES);
-        }
 
-        let status = child.wait().await.context("failed to wait for command")?;
-        let stderr = stderr_drain
-            .await
-            .context("stderr drain panicked")?
-            .context("failed to read command stderr")?;
+            let status = child.wait().await.context("failed to wait for command")?;
+            let stderr = stderr_drain
+                .await
+                .context("stderr drain panicked")?
+                .context("failed to read command stderr")?;
 
-        Ok(CappedOutput {
-            status,
-            stdout: Vec::new(),
-            stderr,
-            stdout_capped: false,
-            timed_out: false,
+            Ok(CappedOutput {
+                status,
+                stdout: Vec::new(),
+                stderr,
+                stdout_capped: false,
+                timed_out: false,
+            })
         })
     })
-    .await
+    .await?
     .with_context(|| format!("command timed out after {limit:?}"))?
 }
 
@@ -300,6 +305,26 @@ fn emit_line<F: FnMut(&str)>(raw: &[u8], on_line: &mut F) {
     on_line(&line);
 }
 
+/// Like [`capped_output_with_limit`], but gives up once the command has run
+/// for `limit`. The wait for a git slot does not count against `limit`.
+pub async fn capped_output_with_limit_within(
+    cmd: &mut Command,
+    max_stdout: usize,
+    limit: Duration,
+) -> std::result::Result<Result<CappedOutput>, tokio::time::error::Elapsed> {
+    match crate::git_limit::with_slot(|| {
+        timeout(
+            limit,
+            capped_output_with_limit_inner(cmd, max_stdout, false, false, None),
+        )
+    })
+    .await
+    {
+        Ok(output) => output,
+        Err(e) => Ok(Err(e)),
+    }
+}
+
 /// Runs a command and captures its output, giving up on stdout beyond
 /// `max_stdout` bytes and terminating the child process early when the limit is
 /// exceeded.
@@ -307,7 +332,10 @@ pub async fn capped_output_with_limit(
     cmd: &mut Command,
     max_stdout: usize,
 ) -> Result<CappedOutput> {
-    capped_output_with_limit_inner(cmd, max_stdout, false, false, None).await
+    crate::git_limit::with_slot(|| {
+        capped_output_with_limit_inner(cmd, max_stdout, false, false, None)
+    })
+    .await?
 }
 
 async fn capped_output_with_limit_inner(

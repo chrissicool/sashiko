@@ -56,11 +56,11 @@ pub async fn rule_comments(
         if found.len() >= max {
             break;
         }
-        let output = git_cmd::in_dir_async(repo)
-            .args(["grep", "-n", "-I", "-i", "-E", GREP_PATTERN, revision, "--"])
-            .args(chunk)
-            .output()
-            .await
+        let mut cmd = git_cmd::in_dir_async(repo);
+        cmd.args(["grep", "-n", "-I", "-i", "-E", GREP_PATTERN, revision, "--"])
+            .args(chunk);
+        let output = crate::git_limit::with_slot(|| cmd.output())
+            .await?
             .context("failed to run git grep")?;
         // Exit status 1 means no match.
         if !output.status.success() && output.status.code() != Some(1) {

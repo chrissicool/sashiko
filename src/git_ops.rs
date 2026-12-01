@@ -398,12 +398,11 @@ impl GitWorktree {
         // `--` prevents it from being interpreted as a pathspec on both
         // Git 2.39 and newer releases (`git reset` on Git 2.39 rejects
         // `--end-of-options`).
-        let output = match crate::git_cmd::in_dir_async(&path)
+        let mut reset = crate::git_cmd::in_dir_async(&path);
+        reset
             .args(["-c", "safe.bareRepository=all"])
-            .args(["reset", "--hard", commit_hash, "--"])
-            .output()
-            .await
-        {
+            .args(["reset", "--hard", commit_hash, "--"]);
+        let output = match crate::git_limit::with_slot(|| reset.output()).await? {
             Ok(out) => out,
             Err(e) => {
                 if let Err(cleanup_err) = worktree.remove().await {
@@ -510,12 +509,11 @@ impl GitWorktree {
         // `--` prevents it from being interpreted as a pathspec on both
         // Git 2.39 and newer releases (`git reset` on Git 2.39 rejects
         // `--end-of-options`).
-        let output = match crate::git_cmd::in_dir_async(&path)
+        let mut reset = crate::git_cmd::in_dir_async(&path);
+        reset
             .args(["-c", "safe.bareRepository=all"])
-            .args(["reset", "--hard", commit_hash, "--"])
-            .output()
-            .await
-        {
+            .args(["reset", "--hard", commit_hash, "--"]);
+        let output = match crate::git_limit::with_slot(|| reset.output()).await? {
             Ok(out) => out,
             Err(e) => {
                 if let Err(cleanup_err) = worktree.remove().await {
@@ -680,19 +678,22 @@ impl GitWorktree {
         if three_way {
             cmd.arg("--3way");
         }
-        let mut child = cmd
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()?;
+        crate::git_limit::with_slot(|| async {
+            let mut child = cmd
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()?;
 
-        if let Some(mut stdin) = child.stdin.take() {
-            use tokio::io::AsyncWriteExt;
-            stdin.write_all(patch_content.as_bytes()).await?;
-        }
+            if let Some(mut stdin) = child.stdin.take() {
+                use tokio::io::AsyncWriteExt;
+                stdin.write_all(patch_content.as_bytes()).await?;
+            }
 
-        Ok(child.wait_with_output().await?)
+            Ok(child.wait_with_output().await?)
+        })
+        .await?
     }
 
     async fn abort_git_am(&self) {
@@ -773,10 +774,9 @@ impl GitWorktree {
 
     pub async fn reset_hard(&self, ref_name: &str) -> Result<()> {
         debug!("Resetting worktree to {}", ref_name);
-        let output = crate::git_cmd::in_dir_async(&self.path)
-            .args(["reset", "--hard", ref_name])
-            .output()
-            .await?;
+        let mut reset = crate::git_cmd::in_dir_async(&self.path);
+        reset.args(["reset", "--hard", ref_name]);
+        let output = crate::git_limit::with_slot(|| reset.output()).await??;
 
         if !output.status.success() {
             return Err(anyhow!(
@@ -786,10 +786,9 @@ impl GitWorktree {
         }
 
         // Also clean untracked files to be safe
-        let clean_output = crate::git_cmd::in_dir_async(&self.path)
-            .args(["clean", "-fdx"])
-            .output()
-            .await?;
+        let mut clean = crate::git_cmd::in_dir_async(&self.path);
+        clean.args(["clean", "-fdx"]);
+        let clean_output = crate::git_limit::with_slot(|| clean.output()).await??;
 
         if !clean_output.status.success() {
             return Err(anyhow!(

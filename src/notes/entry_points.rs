@@ -170,10 +170,10 @@ pub async fn extract_entry_points(
 /// Runs `git grep -E` over the whole tree at `sha`, returning
 /// `(path, line, text)` for each match.
 async fn grep_lines(repo: &Path, sha: &str, pattern: &str) -> Result<Vec<(String, usize, String)>> {
-    let output = git_cmd::in_dir_async(repo)
-        .args(["grep", "-n", "-I", "--null", "-E", "-e", pattern, sha])
-        .output()
-        .await
+    let mut cmd = git_cmd::in_dir_async(repo);
+    cmd.args(["grep", "-n", "-I", "--null", "-E", "-e", pattern, sha]);
+    let output = crate::git_limit::with_slot(|| cmd.output())
+        .await?
         .context("failed to run git grep")?;
     // git grep exits 1 when nothing matched.
     if !output.status.success() && output.status.code() != Some(1) {

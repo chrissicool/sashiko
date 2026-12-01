@@ -292,6 +292,7 @@ pub async fn run(
     prompts_dir: &Path,
     settings: Option<&Settings>,
 ) -> Result<()> {
+    crate::git_limit::init_local(settings.and_then(|s| s.review.max_git_processes));
     match command {
         NotesCommand::Plan {
             units,

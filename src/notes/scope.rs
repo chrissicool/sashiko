@@ -135,10 +135,10 @@ fn parse_tree_paths(stdout: &[u8]) -> Result<Vec<String>> {
 /// the raw output for [`parse_count_output`]. Binary files and empty files
 /// are absent from it.
 async fn count_lines_output(repo: &Path, sha: &str) -> Result<Vec<u8>> {
-    let output = git_cmd::in_dir_async(repo)
-        .args(["grep", "--count", "-I", "--null", "-e", "", sha])
-        .output()
-        .await
+    let mut cmd = git_cmd::in_dir_async(repo);
+    cmd.args(["grep", "--count", "-I", "--null", "-e", "", sha]);
+    let output = crate::git_limit::with_slot(|| cmd.output())
+        .await?
         .context("failed to run git grep")?;
     // git grep exits 1 when nothing matched (a tree without text files).
     if !output.status.success() && output.status.code() != Some(1) {
@@ -155,21 +155,21 @@ async fn count_lines_output(repo: &Path, sha: &str) -> Result<Vec<u8>> {
 /// convention such modules close the file, so everything from that line on
 /// is test code.
 async fn rust_test_boundaries(repo: &Path, sha: &str) -> Result<HashMap<String, usize>> {
-    let output = git_cmd::in_dir_async(repo)
-        .args([
-            "grep",
-            "-n",
-            "-I",
-            "--null",
-            "-E",
-            "-e",
-            r"^#\[cfg\((all\()?test[,)]",
-            sha,
-            "--",
-            "*.rs",
-        ])
-        .output()
-        .await
+    let mut cmd = git_cmd::in_dir_async(repo);
+    cmd.args([
+        "grep",
+        "-n",
+        "-I",
+        "--null",
+        "-E",
+        "-e",
+        r"^#\[cfg\((all\()?test[,)]",
+        sha,
+        "--",
+        "*.rs",
+    ]);
+    let output = crate::git_limit::with_slot(|| cmd.output())
+        .await?
         .context("failed to run git grep")?;
     if !output.status.success() && output.status.code() != Some(1) {
         bail!(

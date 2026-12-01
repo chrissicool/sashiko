@@ -747,7 +747,7 @@ pub async fn prefetch_external_callers_for_chunks(
             .args(&pathspecs)
             .kill_on_drop(true);
 
-        let output = match cmd.output().await {
+        let output = match crate::git_limit::with_slot(|| cmd.output()).await? {
             Ok(o) => o,
             Err(e) => return Err(anyhow!("Failed to run git grep for external callers: {e}")),
         };
@@ -1013,7 +1013,7 @@ async fn resolve_symbol_definitions_with_pathspecs(
             .args(pathspecs)
             .kill_on_drop(true);
 
-        let output = match cmd.output().await {
+        let output = match crate::git_limit::with_slot(|| cmd.output()).await? {
             Ok(o) => o,
             Err(e) => return Err(anyhow!("Failed to run git grep: {}", e)),
         };

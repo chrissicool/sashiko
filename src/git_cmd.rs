@@ -90,6 +90,9 @@ const PINNED_OUTPUT_CONFIG: [&str; 15] = [
     "log.showSignature=false",
 ];
 
+/// One CPU per git process, so the git process limit also bounds CPU use.
+const GREP_THREADS: &str = "grep.threads=1";
+
 /// Configuration files the test suite reads, as opposed to the developer's.
 ///
 /// Production code has to honour the caller's configuration: it decides which
@@ -123,6 +126,7 @@ macro_rules! git_command {
         for setting in PINNED_OUTPUT_CONFIG {
             command.arg("-c").arg(setting);
         }
+        command.arg("-c").arg(GREP_THREADS);
         command.env("LC_ALL", "C");
         if let Some(directory) = $directory {
             command.current_dir(directory);

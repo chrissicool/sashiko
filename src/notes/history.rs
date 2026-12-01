@@ -111,7 +111,9 @@ async fn collect_fix_commits(
             cmd.arg(format!("--grep={pattern}"));
         }
         cmd.arg(revision).arg("--").args(chunk);
-        let output = cmd.output().await.context("failed to run git log")?;
+        let output = crate::git_limit::with_slot(|| cmd.output())
+            .await?
+            .context("failed to run git log")?;
         if !output.status.success() {
             bail!(
                 "git log for unit history failed: {}",
@@ -177,10 +179,10 @@ async fn hydrate_history_cases(
 }
 
 pub(crate) async fn git_text(repo: &Path, args: &[&str]) -> Result<String> {
-    let output = git_cmd::in_dir_async(repo)
-        .args(args)
-        .output()
-        .await
+    let mut cmd = git_cmd::in_dir_async(repo);
+    cmd.args(args);
+    let output = crate::git_limit::with_slot(|| cmd.output())
+        .await?
         .context("failed to run git")?;
     if !output.status.success() {
         bail!(

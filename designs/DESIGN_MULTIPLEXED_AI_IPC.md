@@ -95,6 +95,18 @@ and a parent that does not know the type ignores it.
 }
 ```
 
+### 3.5. Git Slot Envelopes
+A child asks the parent for a slot before each expensive git command, because
+the parent owns the bound on concurrent git processes. `git_acquire` (child to
+parent) asks for one, `git_granted` (parent to child) answers once the slot is
+held, and `git_release` (child to parent) gives it back. Their `tx_id` comes
+from the same counter as `ai_request`, and their `payload` is `null`. The
+parent answers each `git_acquire` in a task of its own and returns every slot
+a child still holds when that child's read loop ends.
+```json
+{ "type": "git_acquire", "tx_id": 12, "payload": null }
+```
+
 ---
 
 ## 4. Process Architecture & Multiplexing Data Flow
