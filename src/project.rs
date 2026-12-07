@@ -207,6 +207,26 @@ impl ProjectId {
         }
     }
 
+    /// Whether a pre-existing problem stays in the review it was found in,
+    /// whatever `report_preexisting` was asked for.
+    ///
+    /// OpenBSD has no bug database to hand such a problem to: tech@ is the only
+    /// place a reader will see it, so it goes into the reply, flagged as not the
+    /// submitter's doing.
+    pub fn reports_preexisting_in_review(self) -> bool {
+        match self {
+            ProjectId::Linux
+            | ProjectId::Sashiko
+            | ProjectId::Gcc
+            | ProjectId::Qemu
+            | ProjectId::Zephyr
+            | ProjectId::E2fsprogs
+            | ProjectId::Llvm
+            | ProjectId::BinutilsGdb => false,
+            ProjectId::OpenBsd => true,
+        }
+    }
+
     /// The path to the file holding this project's tracked mailing lists and
     /// outbound email routing policy.
     pub fn mailing_lists_path(self) -> &'static str {
@@ -500,6 +520,19 @@ mod tests {
         assert_eq!(ProjectId::Qemu.prompt_dir(), "qemu");
         assert_eq!(ProjectId::Zephyr.prompt_dir(), "zephyr");
         assert_eq!(ProjectId::OpenBsd.prompt_dir(), "openbsd");
+    }
+
+    #[test]
+    fn test_reports_preexisting_in_review() {
+        assert!(!ProjectId::Linux.reports_preexisting_in_review());
+        assert!(!ProjectId::Sashiko.reports_preexisting_in_review());
+        assert!(!ProjectId::Gcc.reports_preexisting_in_review());
+        assert!(!ProjectId::Qemu.reports_preexisting_in_review());
+        assert!(!ProjectId::Zephyr.reports_preexisting_in_review());
+        assert!(!ProjectId::E2fsprogs.reports_preexisting_in_review());
+        assert!(!ProjectId::Llvm.reports_preexisting_in_review());
+        assert!(!ProjectId::BinutilsGdb.reports_preexisting_in_review());
+        assert!(ProjectId::OpenBsd.reports_preexisting_in_review());
     }
 
     #[test]

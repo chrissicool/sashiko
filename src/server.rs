@@ -2470,7 +2470,7 @@ async fn redact_embedded_bugs(
         }
     }
 
-    if !principal.has_global_bug_visibility() {
+    if hides_private_preexisting(principal, state.settings.project.kind.unwrap_or_default()) {
         // Patchset endpoints embed an array under `reviews`; single-review
         // endpoints place `output`/`logs`/`input` at the top level.
         if let Some(reviews) = payload.get_mut("reviews").and_then(|r| r.as_array_mut()) {
@@ -2483,6 +2483,15 @@ async fn redact_embedded_bugs(
     }
 
     Ok(())
+}
+
+/// Whether review payloads shown to `principal` lose their pre-existing
+/// findings, concerns and the transcripts that mention them.
+///
+/// A project that reports pre-existing problems in the review keeps no private
+/// bugs: its pre-existing findings are part of the public review.
+fn hides_private_preexisting(principal: &Principal, project: crate::project::ProjectId) -> bool {
+    !principal.has_global_bug_visibility() && !project.reports_preexisting_in_review()
 }
 
 /// Strips private pre-existing bug details and capability `bugid` slugs from a
@@ -9067,6 +9076,19 @@ F:\tdrivers/custom/
         assert_eq!(revoked.status(), 404);
 
         server_handle.abort();
+    }
+
+    #[test]
+    fn test_preexisting_findings_stay_public_where_the_review_reports_them() {
+        let anonymous = Principal::anonymous();
+        assert!(hides_private_preexisting(
+            &anonymous,
+            crate::project::ProjectId::Linux
+        ));
+        assert!(!hides_private_preexisting(
+            &anonymous,
+            crate::project::ProjectId::OpenBsd
+        ));
     }
 
     #[tokio::test]

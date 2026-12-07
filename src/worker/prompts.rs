@@ -292,7 +292,8 @@ impl Worker {
             cheap: config.cheap,
             custom_prompt: config.custom_prompt,
             skip_report: config.skip_report,
-            report_preexisting: config.report_preexisting,
+            report_preexisting: config.report_preexisting
+                || config.project.reports_preexisting_in_review(),
             related_preexisting: config.related_preexisting,
             effort: config.effort,
             use_code_notes: config.use_code_notes,

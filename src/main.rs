@@ -3463,6 +3463,7 @@ async fn handle_review_command(
         None
     };
 
+    let report_preexisting = report_preexisting || project.reports_preexisting_in_review();
     let result = run_git_review(
         repo_path,
         input.clone(),
