@@ -313,7 +313,7 @@ For every component, read enough of its code (start from the entry points and th
 - "key_structures": the central data structures and objects, each with a short note on what it holds;
 - "concurrency_contexts": the contexts its code runs in (threads, async tasks, callbacks, request handlers, background workers), or an empty list if it is single-threaded;
 - "external_interfaces": formats, protocols, stored schemas, commands or APIs it exposes or consumes;
-- "topics": for EVERY agenda topic ID, whether the topic "applies", "does_not_apply" or is "unknown" for this component, with a one-sentence reason. Only mark "does_not_apply" when the code clearly has nothing the topic asks about; when in doubt use "applies".
+- "topics": for EVERY agenda topic ID (the unindented IDs, such as "LIFE"; never the question IDs listed under a topic, such as "LIFE-1"), whether the topic "applies", "does_not_apply" or is "unknown" for this component, with a one-sentence reason. Only mark "does_not_apply" when the code clearly has nothing the topic asks about; when in doubt use "applies".
 
 Return ONLY a JSON object:
 {"components": [{"name": "<component name exactly as given>", "summary": "...", "key_structures": ["..."], "concurrency_contexts": ["..."], "external_interfaces": ["..."], "topics": [{"topic": "SYNC", "applicability": "applies", "reason": "..."}]}]}"##;
@@ -381,6 +381,19 @@ pub fn validate_survey(out: &SurveyOutput, state: &NotesBuildState) -> Result<()
         let mut decided = HashSet::new();
         for topic in &component.topics {
             if !topic_ids.contains(topic.topic.as_str()) {
+                if let Some((parent, _)) = topic.topic.rsplit_once('-')
+                    && topic_ids.contains(parent)
+                {
+                    return Err(format!(
+                        "component {:?} decides {:?}, which is a question of topic {:?}; \
+                         decide each topic once by its topic ID, not per question; \
+                         topics are {:?}",
+                        component.name,
+                        topic.topic,
+                        parent,
+                        sorted(&topic_ids)
+                    ));
+                }
                 return Err(format!(
                     "component {:?} decides unknown topic {:?}; topics are {:?}",
                     component.name,
@@ -1564,6 +1577,11 @@ mod tests {
                 .unwrap_err()
                 .contains("not one of")
         );
+
+        let mut question_id = ok.clone();
+        question_id.components[0].topics[1].topic = "LIFE-1".to_string();
+        let err = validate_survey(&question_id, &state()).unwrap_err();
+        assert!(err.contains("question of topic \"LIFE\""), "{err}");
 
         let empty = SurveyOutput { components: vec![] };
         assert!(
