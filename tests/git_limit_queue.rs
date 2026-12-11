@@ -19,15 +19,12 @@ fn git(repo: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
-/// True when any file named `name` exists below `dir`.
-fn contains_file(dir: &Path, name: &str) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|entries| {
-        entries.flatten().any(|entry| {
-            let path = entry.path();
-            path.file_name().is_some_and(|n| n == name)
-                || (path.is_dir() && contains_file(&path, name))
-        })
-    })
+/// True when a linked worktree of `repo` has an index. `git worktree add
+/// --no-checkout` writes none; the checkout's `git reset --hard` writes it,
+/// even in a sparse worktree that gets no files.
+fn any_worktree_index(repo: &Path) -> bool {
+    std::fs::read_dir(repo.join(".git/worktrees"))
+        .is_ok_and(|entries| entries.flatten().any(|e| e.path().join("index").exists()))
 }
 
 #[tokio::test]
@@ -60,7 +57,7 @@ async fn test_a_checkout_starts_only_once_it_holds_a_slot() {
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(!checkout.is_finished());
     assert!(
-        !contains_file(&trees, "tracked.c"),
+        !any_worktree_index(&repo),
         "the checkout ran while the only slot was held"
     );
 
@@ -71,5 +68,6 @@ async fn test_a_checkout_starts_only_once_it_holds_a_slot() {
         .expect("the checkout never ran")
         .unwrap()
         .unwrap();
-    assert!(worktree.path.join("tracked.c").exists());
+    assert!(any_worktree_index(&repo));
+    assert_eq!(git(&worktree.path, &["ls-files"]), "tracked.c");
 }

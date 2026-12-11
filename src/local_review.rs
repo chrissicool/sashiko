@@ -2754,7 +2754,11 @@ mod tests {
         assert!(success);
         assert_eq!(patch_results[0]["status"], "applied");
         assert_eq!(patch_results[0]["method"], "checkout");
-        assert!(std::fs::read_to_string(worktree.path.join("file.txt"))?.contains("Change"));
+        // The worktree is sparse, so the file is read from HEAD.
+        let head_file = crate::git_cmd::in_dir(&worktree.path)
+            .args(["show", "HEAD:file.txt"])
+            .output()?;
+        assert!(String::from_utf8_lossy(&head_file.stdout).contains("Change"));
 
         Ok(())
     }
@@ -2833,7 +2837,11 @@ mod tests {
         assert!(success);
         assert_eq!(patch_results[0]["status"], "applied");
         assert_eq!(patch_results[0]["method"], "checkout");
-        assert!(std::fs::read_to_string(worktree.path.join("file.txt"))?.contains("Change"));
+        // The worktree is sparse, so the file is read from HEAD.
+        let head_file = crate::git_cmd::in_dir(&worktree.path)
+            .args(["show", "HEAD:file.txt"])
+            .output()?;
+        assert!(String::from_utf8_lossy(&head_file.stdout).contains("Change"));
 
         Ok(())
     }

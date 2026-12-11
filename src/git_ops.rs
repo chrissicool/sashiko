@@ -298,6 +298,49 @@ pub struct GitWorktree {
     pub path: PathBuf,
     pub repo_path: PathBuf,
     pub is_managed: bool,
+    /// Whether this is a sparse review worktree, found out on first use.
+    sparse: tokio::sync::OnceCell<bool>,
+}
+
+/// First line of the sparse-checkout patterns of a review worktree, which
+/// tells it apart from a checkout a user made sparse on their own.
+const SPARSE_MARKER: &str = "# sashiko review worktree: only the files patches touch";
+
+/// A sparse-checkout pattern matching exactly `path` from the top of the
+/// tree. Pattern syntax is gitignore's, so its special characters are
+/// escaped.
+fn sparse_pattern(path: &str) -> String {
+    let mut pattern = String::with_capacity(path.len() + 1);
+    pattern.push('/');
+    for c in path.chars() {
+        if matches!(c, '*' | '?' | '[' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    pattern
+}
+
+/// The repository-relative paths `patch` touches when applied with
+/// `-p<strip>` in `directory`: both sides of every `---`/`+++` pair, so
+/// a rename names its source too.
+fn touched_paths(patch: &str, strip: u32, directory: Option<&str>) -> BTreeSet<String> {
+    patch
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("--- ")
+                .or_else(|| line.strip_prefix("+++ "))
+        })
+        .map(header_path)
+        .filter(|path| !path.is_empty() && *path != "/dev/null")
+        .map(|path| {
+            let path = without_prefix(path, strip);
+            match directory {
+                Some(dir) => format!("{}/{}", dir.trim_end_matches('/'), path),
+                None => path.to_string(),
+            }
+        })
+        .collect()
 }
 
 impl GitWorktree {
@@ -308,7 +351,109 @@ impl GitWorktree {
             path,
             repo_path,
             is_managed: false,
+            sparse: tokio::sync::OnceCell::new(),
         }
+    }
+
+    /// A git command in this worktree that may update its index or files.
+    ///
+    /// In a sparse review worktree it carries the sparse-checkout settings
+    /// on the command line: a linked worktree can only keep them in a
+    /// config of its own by turning on `extensions.worktreeConfig` for the
+    /// whole repository, which is the user's.
+    async fn git(&self) -> Command {
+        let mut cmd = crate::git_cmd::in_dir_async(&self.path);
+        cmd.args(["-c", "safe.bareRepository=all"]);
+        if self.is_sparse().await {
+            cmd.args([
+                "-c",
+                "core.sparseCheckout=true",
+                "-c",
+                "core.sparseCheckoutCone=false",
+            ]);
+        }
+        cmd
+    }
+
+    /// The file holding this worktree's sparse-checkout patterns.
+    async fn sparse_file(&self) -> Result<PathBuf> {
+        let output = crate::git_cmd::in_dir_async(&self.path)
+            .args(["-c", "safe.bareRepository=all"])
+            .args(["rev-parse", "--git-path", "info/sparse-checkout"])
+            .output()
+            .await?;
+        if !output.status.success() {
+            return Err(anyhow!(
+                "git rev-parse --git-path failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+        Ok(if path.is_absolute() {
+            path
+        } else {
+            self.path.join(path)
+        })
+    }
+
+    /// Whether this is a sparse review worktree. A worktree handed over by
+    /// path, as a worker gets one from the daemon, is recognized by its
+    /// pattern file.
+    async fn is_sparse(&self) -> bool {
+        *self
+            .sparse
+            .get_or_init(|| async {
+                match self.sparse_file().await {
+                    Ok(file) => tokio::fs::read_to_string(file)
+                        .await
+                        .is_ok_and(|patterns| patterns.starts_with(SPARSE_MARKER)),
+                    Err(_) => false,
+                }
+            })
+            .await
+    }
+
+    /// Makes this worktree a sparse one with no files checked out. The
+    /// index still holds every file, so `git am` applies patches and writes
+    /// only the files they touch.
+    async fn start_sparse(&self) -> Result<()> {
+        let file = self.sparse_file().await?;
+        if let Some(dir) = file.parent() {
+            tokio::fs::create_dir_all(dir).await?;
+        }
+        tokio::fs::write(&file, format!("{SPARSE_MARKER}\n")).await?;
+        let _ = self.sparse.set(true);
+        Ok(())
+    }
+
+    /// Checks out `paths` in a sparse review worktree. `git am --3way`
+    /// needs the files it merges on disk; in a sparse worktree it reports
+    /// a file that is not checked out as a local change it would overwrite.
+    async fn check_out_paths(&self, paths: &BTreeSet<String>) -> Result<()> {
+        if paths.is_empty() || !self.is_sparse().await {
+            return Ok(());
+        }
+        let file = self.sparse_file().await?;
+        let mut patterns = tokio::fs::read_to_string(&file).await?;
+        let known: BTreeSet<String> = patterns.lines().map(str::to_string).collect();
+        for pattern in paths.iter().map(|path| sparse_pattern(path)) {
+            if !known.contains(&pattern) {
+                patterns.push_str(&pattern);
+                patterns.push('\n');
+            }
+        }
+        tokio::fs::write(&file, patterns).await?;
+
+        let mut reset = self.git().await;
+        reset.args(["reset", "-q", "--hard", "HEAD"]);
+        let output = crate::git_limit::with_slot(|| reset.output()).await??;
+        if !output.status.success() {
+            return Err(anyhow!(
+                "git reset --hard failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(())
     }
 
     #[allow(dead_code)]
@@ -343,6 +488,7 @@ impl GitWorktree {
             path: path.clone(),
             repo_path: repo_path.to_path_buf(),
             is_managed: false,
+            sparse: tokio::sync::OnceCell::new(),
         };
 
         debug!("Creating worktree at {:?}", path);
@@ -398,10 +544,17 @@ impl GitWorktree {
         // `--` prevents it from being interpreted as a pathspec on both
         // Git 2.39 and newer releases (`git reset` on Git 2.39 rejects
         // `--end-of-options`).
-        let mut reset = crate::git_cmd::in_dir_async(&path);
-        reset
-            .args(["-c", "safe.bareRepository=all"])
-            .args(["reset", "--hard", commit_hash, "--"]);
+        if let Err(e) = worktree.start_sparse().await {
+            if let Err(cleanup_err) = worktree.remove().await {
+                warn!(
+                    "Failed to clean up worktree {:?} after sparse setup error: {}",
+                    path, cleanup_err
+                );
+            }
+            return Err(e);
+        }
+        let mut reset = worktree.git().await;
+        reset.args(["reset", "--hard", commit_hash, "--"]);
         let output = match crate::git_limit::with_slot(|| reset.output()).await? {
             Ok(out) => out,
             Err(e) => {
@@ -479,6 +632,11 @@ impl GitWorktree {
         let first_err = GitAmError::new(&output.stdout, &output.stderr);
 
         if first_err.kind == PatchApplyFailure::ContextMismatch
+            && self
+                .check_out_paths(&touched_paths(patch_content, plan.strip, directory))
+                .await
+                .inspect_err(|e| warn!("Could not check out the files the patch touches: {e}"))
+                .is_ok()
             && let Ok(retry_output) = self
                 .run_git_am(patch_content, true, plan.strip, directory)
                 .await
@@ -552,12 +710,11 @@ impl GitWorktree {
         strip: u32,
         directory: Option<&str>,
     ) -> Result<std::process::Output> {
-        let mut cmd = crate::git_cmd::in_dir_async(&self.path);
+        let mut cmd = self.git().await;
         cmd.env("GIT_AUTHOR_NAME", "Sashiko Bot")
             .env("GIT_AUTHOR_EMAIL", "sashiko@localhost")
             .env("GIT_COMMITTER_NAME", "Sashiko Bot")
             .env("GIT_COMMITTER_EMAIL", "sashiko@localhost")
-            .args(["-c", "safe.bareRepository=all"])
             .arg("am")
             .arg("--committer-date-is-author-date")
             .arg(format!("-p{}", strip));
@@ -586,12 +743,7 @@ impl GitWorktree {
     }
 
     async fn abort_git_am(&self) {
-        let _ = crate::git_cmd::in_dir_async(&self.path)
-            .args(["-c", "safe.bareRepository=all"])
-            .arg("am")
-            .arg("--abort")
-            .output()
-            .await;
+        let _ = self.git().await.arg("am").arg("--abort").output().await;
     }
 
     pub async fn get_commit_show(&self, hash: &str) -> Result<String> {
@@ -663,7 +815,7 @@ impl GitWorktree {
 
     pub async fn reset_hard(&self, ref_name: &str) -> Result<()> {
         debug!("Resetting worktree to {}", ref_name);
-        let mut reset = crate::git_cmd::in_dir_async(&self.path);
+        let mut reset = self.git().await;
         reset.args(["reset", "--hard", ref_name]);
         let output = crate::git_limit::with_slot(|| reset.output()).await??;
 
@@ -675,7 +827,7 @@ impl GitWorktree {
         }
 
         // Also clean untracked files to be safe
-        let mut clean = crate::git_cmd::in_dir_async(&self.path);
+        let mut clean = self.git().await;
         clean.args(["clean", "-fdx"]);
         let clean_output = crate::git_limit::with_slot(|| clean.output()).await??;
 
@@ -3070,9 +3222,16 @@ mod tests {
             assert!(error.to_string().contains("git am failed. stdout:"));
             assert!(error.to_string().contains("stderr:"));
             assert_eq!(get_commit_hash(&worktree.path, "HEAD").await?, head);
+            // The worktree is sparse: an untouched file is not on disk.
+            assert!(
+                matches!(
+                    std::fs::read_to_string(worktree.path.join("value.txt")),
+                    Ok(ref s) if s == "base\n"
+                ) || !worktree.path.join("value.txt").exists()
+            );
             assert_eq!(
-                std::fs::read_to_string(worktree.path.join("value.txt"))?,
-                "base\n"
+                run_test_git(&worktree.path, &["status", "--porcelain"]).await?,
+                ""
             );
             let am_state =
                 run_test_git(&worktree.path, &["rev-parse", "--git-path", "rebase-apply"]).await?;
@@ -3102,6 +3261,73 @@ mod tests {
         assert_eq!(committed.trim(), "1700000000");
         worktree.remove().await?;
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_a_review_worktree_checks_out_only_what_patches_touch() -> Result<()> {
+        let repo = commit_resolution_repo().await?;
+        std::fs::write(repo.path().join("other.txt"), "other\n")?;
+        run_test_git(repo.path(), &["add", "other.txt"]).await?;
+        run_test_git(repo.path(), &["commit", "-q", "-s", "-m", "other"]).await?;
+        let head = get_commit_hash(repo.path(), "HEAD").await?;
+        let config_before = std::fs::read_to_string(repo.path().join(".git/config"))?;
+
+        let worktree = GitWorktree::new(repo.path(), &head, None).await?;
+        assert!(!worktree.path.join("value.txt").exists());
+        assert!(!worktree.path.join("other.txt").exists());
+        assert_eq!(
+            run_test_git(&worktree.path, &["ls-files"]).await?,
+            "other.txt\nvalue.txt"
+        );
+
+        let mbox = "From: Test User <test@example.com>\n\
+                    Date: Tue, 14 Nov 2023 22:13:20 +0000\n\
+                    Subject: [PATCH] example\n\n\
+                    diff --git a/value.txt b/value.txt\n\
+                    --- a/value.txt\n\
+                    +++ b/value.txt\n\
+                    @@ -1 +1 @@\n\
+                    -base\n\
+                    +new\n";
+        worktree.apply_patch(mbox, false).await?;
+        assert_eq!(
+            std::fs::read_to_string(worktree.path.join("value.txt"))?,
+            "new\n"
+        );
+        assert!(!worktree.path.join("other.txt").exists());
+
+        // A handle made from the path, as a worker gets it, is sparse too:
+        // resetting through it checks nothing else out.
+        let handle = GitWorktree::from_path(worktree.path.clone(), repo.path().to_path_buf());
+        handle.reset_hard(&head).await?;
+        assert!(!worktree.path.join("other.txt").exists());
+
+        // The repository's own configuration is left alone.
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join(".git/config"))?,
+            config_before
+        );
+        worktree.remove().await?;
+        Ok(())
+    }
+
+    #[test]
+    fn test_touched_paths_apply_strip_and_directory() {
+        let patch = "--- a/old.c\n+++ b/new.c\n--- /dev/null\n+++ b/added.c\n";
+        assert_eq!(
+            touched_paths(patch, 1, None)
+                .into_iter()
+                .collect::<Vec<_>>(),
+            ["added.c", "new.c", "old.c"]
+        );
+        let cvs = "--- kern/a.c\t1 Jan 2026\n+++ kern/a.c\t1 Jan 2026\n";
+        assert_eq!(
+            touched_paths(cvs, 0, Some("sys"))
+                .into_iter()
+                .collect::<Vec<_>>(),
+            ["sys/kern/a.c"]
+        );
+        assert_eq!(sparse_pattern("dir/a*[b]?.c"), "/dir/a\\*\\[b]\\?.c");
     }
 
     #[tokio::test]

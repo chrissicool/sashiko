@@ -762,7 +762,9 @@ pub fn normalize_file_path_with_worktree_and_rev(
         {
             return true;
         }
-        wt.join(p_str).exists()
+        // A sparse review worktree has only the files the patches touched
+        // on disk.
+        wt.join(p_str).exists() || (revision.is_none() && path_exists_in_git(wt, "HEAD", p_str))
     };
 
     // If path starts with b/ or a/, check if it is a legitimate repository directory
@@ -801,48 +803,54 @@ fn read_file_content(
         && is_safe_git_ref(rev)
         && rev != "unknown"
     {
-        // 1a. Ensure object is a blob (not a tree or directory)
-        let mut type_cmd = crate::git_cmd::in_dir(worktree_path);
-        type_cmd.args(["cat-file", "-t", "--", &format!("{}:{}", rev, norm_file)]);
-        if let Ok(type_out) = type_cmd.output()
-            && type_out.status.success()
-            && type_out.stdout.starts_with(b"blob")
-        {
-            // 1b. Check size before buffering
-            let mut size_cmd = crate::git_cmd::in_dir(worktree_path);
-            size_cmd.args(["cat-file", "-s", "--", &format!("{}:{}", rev, norm_file)]);
-            if let Ok(size_out) = size_cmd.output()
-                && size_out.status.success()
-            {
-                let size_str = String::from_utf8_lossy(&size_out.stdout);
-                if let Ok(size) = size_str.trim().parse::<u64>()
-                    && size > MAX_RESOLVE_FILE_SIZE
-                {
-                    return None;
-                }
-            }
-
-            // 1c. Buffer verified blob
-            let mut blob_cmd = crate::git_cmd::in_dir(worktree_path);
-            blob_cmd.args(["cat-file", "blob", "--", &format!("{}:{}", rev, norm_file)]);
-            if let Ok(output) = blob_cmd.output()
-                && output.status.success()
-            {
-                if (output.stdout.len() as u64) > MAX_RESOLVE_FILE_SIZE {
-                    return None;
-                }
-                if let Ok(content) = String::from_utf8(output.stdout) {
-                    return Some(content);
-                }
-            }
-        }
+        return read_blob(worktree_path, rev, norm_file);
     }
-
-    // 2. Fall back to reading from the physical worktree disk ONLY when no explicit revision was requested
     if revision.is_some() {
         return None;
     }
 
+    // 2. Without an explicit revision, read the worktree. A sparse review
+    // worktree has only the files the patches touched on disk; the others
+    // are read from HEAD, which a clean worktree matches.
+    read_worktree_file(worktree_path, norm_file)
+        .or_else(|| read_blob(worktree_path, "HEAD", norm_file))
+}
+
+/// Reads `norm_file` at `rev`, unless it is not a blob or is too large.
+fn read_blob(worktree_path: &Path, rev: &str, norm_file: &str) -> Option<String> {
+    // Ensure the object is a blob (not a tree or directory).
+    let mut type_cmd = crate::git_cmd::in_dir(worktree_path);
+    type_cmd.args(["cat-file", "-t", "--", &format!("{}:{}", rev, norm_file)]);
+    let type_out = type_cmd.output().ok()?;
+    if !type_out.status.success() || !type_out.stdout.starts_with(b"blob") {
+        return None;
+    }
+
+    // Check the size before buffering.
+    let mut size_cmd = crate::git_cmd::in_dir(worktree_path);
+    size_cmd.args(["cat-file", "-s", "--", &format!("{}:{}", rev, norm_file)]);
+    if let Ok(size_out) = size_cmd.output()
+        && size_out.status.success()
+        && let Ok(size) = String::from_utf8_lossy(&size_out.stdout)
+            .trim()
+            .parse::<u64>()
+        && size > MAX_RESOLVE_FILE_SIZE
+    {
+        return None;
+    }
+
+    let mut blob_cmd = crate::git_cmd::in_dir(worktree_path);
+    blob_cmd.args(["cat-file", "blob", "--", &format!("{}:{}", rev, norm_file)]);
+    let output = blob_cmd.output().ok()?;
+    if !output.status.success() || (output.stdout.len() as u64) > MAX_RESOLVE_FILE_SIZE {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
+}
+
+/// Reads `norm_file` from the worktree on disk, unless it is too large or
+/// resolves outside the worktree.
+fn read_worktree_file(worktree_path: &Path, norm_file: &str) -> Option<String> {
     let file_path = worktree_path.join(norm_file);
     let Ok(metadata) = file_path.metadata() else {
         return None;
